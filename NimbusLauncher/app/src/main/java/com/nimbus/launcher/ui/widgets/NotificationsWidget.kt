@@ -25,7 +25,13 @@ import kotlin.math.max
  * glance without pulling down. Tap one to open it. Small 2x2, Medium 4x2, Tall 4x3.
  */
 @SuppressLint("ViewConstructor")
-class NotificationsWidget(L: Launcher) : WidgetView(L) {
+open class NotificationsWidget(L: Launcher) : WidgetView(L) {
+    /** Only these apps (null = all); the Mail widget narrows it to email apps. */
+    protected open val only: Set<String>? = null
+    protected open val heading = "Notifications"
+    protected open val emptyText = "All caught up"
+    protected open fun onHeaderTap() { com.nimbus.launcher.util.SysActions.expandNotifications(L) }
+
     private class Item(val pkg: String, val title: String, val text: String, val time: Long, val intent: PendingIntent?)
     private var items: List<Item> = emptyList()
     private val rows = ArrayList<Pair<RectF, Item>>()
@@ -43,7 +49,7 @@ class NotificationsWidget(L: Launcher) : WidgetView(L) {
         items = if (svc == null) emptyList() else try {
             svc.activeNotifications.filter { sbn ->
                 val n = sbn.notification
-                n != null && !sbn.isOngoing && sbn.packageName != L.packageName &&
+                n != null && !sbn.isOngoing && sbn.packageName != L.packageName && (only == null || sbn.packageName in only!!) &&
                     (n.flags and Notification.FLAG_GROUP_SUMMARY) == 0 && (n.flags and Notification.FLAG_FOREGROUND_SERVICE) == 0
             }.sortedByDescending { it.postTime }.mapNotNull { sbn ->
                 val ex = sbn.notification.extras
@@ -62,7 +68,7 @@ class NotificationsWidget(L: Launcher) : WidgetView(L) {
         rows.clear()
         val pad = 14f.dp
         glyph(c, Glyph.BELL, pad + 8f.dp, pad + 9f.dp, 16f.dp, Palette.red)
-        text(c, "Notifications", pad + 22f.dp, pad + 14f.dp, 13f.sp, text2, Fonts.semibold)
+        text(c, heading, pad + 22f.dp, pad + 14f.dp, 13f.sp, text2, Fonts.semibold)
         if (items.isNotEmpty()) text(c, items.size.toString(), w - pad, pad + 14f.dp, 13f.sp, Palette.red, Fonts.bold, Paint.Align.RIGHT)
         val top = pad + 28f.dp
         if (!access()) {
@@ -71,7 +77,7 @@ class NotificationsWidget(L: Launcher) : WidgetView(L) {
         }
         if (items.isEmpty()) {
             glyph(c, Glyph.CHECK, w / 2, (top + h) / 2 - 10f.dp, 26f.dp, Palette.green, 2.4f)
-            text(c, "All caught up", w / 2, (top + h) / 2 + 18f.dp, 14f.sp, text2, Fonts.medium, Paint.Align.CENTER)
+            text(c, emptyText, w / 2, (top + h) / 2 + 18f.dp, 14f.sp, text2, Fonts.medium, Paint.Align.CENTER)
             return
         }
         val rowH = if (isSmall) 52f.dp else 50f.dp
@@ -99,7 +105,7 @@ class NotificationsWidget(L: Launcher) : WidgetView(L) {
             return
         }
         val it = rows.firstOrNull { r -> r.first.contains(x, y) }?.second
-        if (it == null) { com.nimbus.launcher.util.SysActions.expandNotifications(L); return }
+        if (it == null) { onHeaderTap(); return }
         val pi = it.intent
         var ok = false
         if (pi != null) try {
@@ -111,5 +117,22 @@ class NotificationsWidget(L: Launcher) : WidgetView(L) {
         } catch (_: Exception) {}
         if (!ok) L.packageManager.getLaunchIntentForPackage(it.pkg)?.let { i -> L.startActivity(i) }
         Exec.main.postDelayed({ refresh() }, 800)
+    }
+}
+
+/**
+ * Mail: your latest unread emails (sender and subject) from Gmail, Outlook and other mail apps,
+ * right on the Home Screen. Tap one to read it; tap the header to open your mail app.
+ */
+@SuppressLint("ViewConstructor")
+class MailWidget(L: Launcher) : NotificationsWidget(L) {
+    override val only = setOf("com.google.android.gm", "com.microsoft.office.outlook", "com.yahoo.mobile.client.android.mail",
+        "ch.protonmail.android", "com.samsung.android.email.provider", "com.android.email", "com.oplus.email", "com.zoho.mail", "me.proton.android.mail")
+    override val heading = "Mail"
+    override val emptyText = "No new mail"
+    override fun onHeaderTap() {
+        val i = only.firstNotNullOfOrNull { L.packageManager.getLaunchIntentForPackage(it) }
+            ?: android.content.Intent.makeMainSelectorActivity(android.content.Intent.ACTION_MAIN, android.content.Intent.CATEGORY_APP_EMAIL)
+        try { L.startActivity(i) } catch (_: Exception) {}
     }
 }

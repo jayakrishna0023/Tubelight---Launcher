@@ -67,6 +67,7 @@ object WidgetRegistry {
         Widgets.FOOD -> FoodWidget(L)
         Widgets.GLANCE -> GlanceWidget(L)
         Widgets.NOTIFS -> NotificationsWidget(L)
+        Widgets.MAIL -> MailWidget(L)
         else -> null
     }
 }
@@ -887,22 +888,18 @@ class ScreenTimeWidget(L: Launcher) : WidgetView(L) {
     private class Usage(val total: Long, val top: List<Pair<String, Long>>, val at: Long)
     companion object {
         @Volatile private var cache: Usage? = null
-        private val IGNORE = setOf("com.android.launcher", "com.android.systemui", "com.nimbus.launcher", "com.oplus.dialer")
+        private val IGNORE = setOf("com.android.launcher", "com.android.systemui", "com.nimbus.launcher")
     }
     private val bp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val dst = RectF()
 
     override fun refresh() {
         val c = cache
-        if (c != null && System.currentTimeMillis() - c.at < 5 * 60_000L) { invalidate(); return }
+        if (c != null && System.currentTimeMillis() - c.at < 60_000L) { invalidate(); return }
         if (!SysActions.usageAccessGranted(L)) { invalidate(); return }
         Exec.bg.execute {
             val u = try {
-                val usm = L.getSystemService(android.app.usage.UsageStatsManager::class.java)
-                val start = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
-                val m = usm.queryAndAggregateUsageStats(start, System.currentTimeMillis())
-                    .filter { it.key !in IGNORE && it.value.totalTimeInForeground > 30_000 }
-                    .mapValues { it.value.totalTimeInForeground }
+                val m = com.nimbus.launcher.util.UsageToday.today(L).filter { it.key !in IGNORE && it.value > 30_000 }
                 Usage(m.values.sum(), m.entries.sortedByDescending { it.value }.take(4).map { it.key to it.value }, System.currentTimeMillis())
             } catch (e: Exception) { null }
             cache = u

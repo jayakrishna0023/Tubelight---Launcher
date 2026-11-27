@@ -273,6 +273,12 @@ class SettingsActivity : Activity() {
         ui.row(g3, Glyph.CALENDAR, Palette.orange, "Calendar Events in At a Glance", if (calOk) "Allowed" else "Off", chevron = !calOk) {
             if (!calOk) requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 44)
         }
+        ui.row(g3, Glyph.BELL, Palette.red, "Add Mail Widget", subtitle = "Read your latest emails on the Home Screen", chevron = false) {
+            app.model.addWidgetToTop(com.nimbus.launcher.model.Widgets.MAIL, 4, 2); bump(); toast("Mail widget added to Home")
+        }
+        ui.row(g3, Glyph.BELL, Palette.red, "Add Notifications Widget", subtitle = "Your latest notifications on the Home Screen", chevron = false) {
+            app.model.addWidgetToTop(com.nimbus.launcher.model.Widgets.NOTIFS, 4, 2); bump(); toast("Notifications widget added to Home")
+        }
         ui.row(g3, Glyph.SEARCH, Palette.blue, "Add Google Search Bar", subtitle = "A slim search bar at the top of your first page", chevron = false) {
             app.model.addWidgetToTop(com.nimbus.launcher.model.Widgets.SEARCH, 4, 1); bump(); toast("Google search bar added to Home")
         }

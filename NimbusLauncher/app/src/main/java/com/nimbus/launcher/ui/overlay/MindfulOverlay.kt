@@ -58,7 +58,7 @@ class MindfulOverlay(L: Launcher, private val app: AppInfo, private val open: ()
             val ms = try {
                 val usm = L.getSystemService(UsageStatsManager::class.java)
                 val from = Calendar.getInstance().apply { set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0) }.timeInMillis
-                usm.queryAndAggregateUsageStats(from, System.currentTimeMillis())[app.pkg]?.totalTimeInForeground ?: 0L
+                com.nimbus.launcher.util.UsageToday.today(L)[app.pkg] ?: 0L
             } catch (e: Exception) { 0L }
             val m = ms / 60_000
             val txt = if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m"

@@ -1068,7 +1068,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             val ms = try {
                 val usm = getSystemService(android.app.usage.UsageStatsManager::class.java)
                 val from = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0) }.timeInMillis
-                usm.queryAndAggregateUsageStats(from, System.currentTimeMillis())[a.pkg]?.totalTimeInForeground ?: 0L
+                com.nimbus.launcher.util.UsageToday.today(this)[a.pkg] ?: 0L
             } catch (e: Exception) { 0L }
             if (ms >= 60_000L) {
                 val m = ms / 60_000L
@@ -1473,7 +1473,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     }
 
     private val timeReceiver = object : BroadcastReceiver() {
-        override fun onReceive(c: Context, i: Intent) { com.nimbus.launcher.util.Modes.tick(c); WidgetRegistry.refreshAll(); today?.refresh(); invalidateDynamicIcons() }
+        // Widgets refresh only while Home is visible (onResume catches up) — no work every minute in the background
+        override fun onReceive(c: Context, i: Intent) { com.nimbus.launcher.util.Modes.tick(c); if (!stopped) { WidgetRegistry.refreshAll(); today?.refresh(); invalidateDynamicIcons() } }
     }
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) { if (i.action == Intent.ACTION_POWER_CONNECTED) Exec.main.postDelayed({ showChargingAnimation() }, 300) }

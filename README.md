@@ -4,10 +4,17 @@ Original design inspired by iOS 26 "Liquid Glass"; no Apple assets are used. And
 
 | File | Install from | What's different |
 |---|---|---|
-| `TubelightLauncher-Full-v2.4.0.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
-| `TubelightLauncher-v2.4.0.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
+| `TubelightLauncher-Full-v2.5.0.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
+| `TubelightLauncher-v2.5.0.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
 
 **Why two files:** In India, Google Play Protect blocks apps installed from WhatsApp, a browser or a file manager if they contain a **notification listener** or **accessibility service**. v1.0 had both and v1.1 still had the notification listener, so both showed "App not installed". The standard edition contains neither. Installing from a PC over USB isn't covered by that rule, so the Full edition can include them. Both editions use the same package and key, so either one updates the other and keeps your home screen.
+
+### v2.5.0: Mail widget, accurate Screen Time, easier side swipes, less battery
+- **Mail widget** (Small, Medium, Tall): your latest emails from Gmail, Outlook and other mail apps, showing sender and subject. Tap one to read it, or tap the header to open your mail app. Add it from Settings › Home Screen › Add Mail Widget (there's also Add Notifications Widget).
+- **Screen Time matches Digital Wellbeing:** time is now counted the way Digital Wellbeing counts it, from each time an app opens and closes since midnight. Before, it used Android's daily totals, which can include time from before midnight. The same counting is used in the app menu and Mindful Pause.
+- **Side swipes are easier:** a short pull past the edge, about a tenth of the screen, or a quick flick now triggers Swipe Left or Swipe Right. Swipe Right works on the first Home page and Swipe Left on the last page, because in between a swipe changes page.
+- **App Library search:** "Search everywhere for …" opens the full search, with converters, contacts, actions, Wikipedia, payments and more.
+- **Less battery:** widgets no longer refresh every minute while you're in other apps. They catch up as soon as you return Home.
 
 ### v2.4.0: All Apps in the Pie Menu, live wallpaper, wake animation, new page effects
 - **Pie Menu › All Apps:** tap the centre of the Pie Menu to see every app group as iPhone App Library boxes (three big icons and a mini cluster). Scroll through them, and tap a box to open the group. Swipe up still opens the App Library.
@@ -235,7 +242,7 @@ I pulled `OplusLauncher.apk` from your narzo 50 Pro (realme UI 5.0, Android 14) 
 
 ## Install on your phone
 
-1. Send `TubelightLauncher-v2.4.0.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
+1. Send `TubelightLauncher-v2.5.0.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
 2. Tap it and choose **Install**. If asked, allow **Install unknown apps**. If a Play Protect sheet appears, tap **More details › Install anyway**.
 3. Open **Tubelight Settings** (new grey gear icon) and tap **Set as Default Home App**.
    Or go to Settings › Apps › Default apps › **Home screen** › Tubelight Launcher.
@@ -257,7 +264,7 @@ If Android says a setting is **"Restricted"** (Android 13+ does this for sideloa
 
 On realme UI: go to Settings › About device › Version and tap **Build number** 7 times. Then go to Settings › Additional settings › Developer options and turn on **USB debugging**. Connect the phone, set USB to **File transfer**, and tap **Allow** on the phone. Then run this from this folder:
 
-`adb install -r TubelightLauncher-Full-v2.4.0.apk`
+`adb install -r TubelightLauncher-Full-v2.5.0.apk`
 
 Finally, go to Settings › Accessibility › **Tubelight Gestures** and turn it on.
 

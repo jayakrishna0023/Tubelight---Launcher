@@ -57,7 +57,7 @@ class WidgetPickerOverlay(L: Launcher) : Overlay(L) {
         val builtins = listOf(
             Triple(Widgets.PAY, 2, 2), Triple(Widgets.FOOD, 2, 2),
             Triple(Widgets.FOOD, 4, 1), Triple(Widgets.FOOD, 4, 2), Triple(Widgets.GLANCE, 4, 1), Triple(Widgets.GLANCE, 4, 2),
-            Triple(Widgets.NOTIFS, 2, 2), Triple(Widgets.NOTIFS, 4, 2),
+            Triple(Widgets.NOTIFS, 2, 2), Triple(Widgets.NOTIFS, 4, 2), Triple(Widgets.MAIL, 4, 2),
             Triple(Widgets.SEARCH, 4, 1), Triple(Widgets.SEARCH, 2, 1), Triple(Widgets.PAY, 4, 1), Triple(Widgets.PAY, 2, 1),
             Triple(Widgets.PAY, 4, 2),
             Triple(Widgets.SMARTSTACK, 2, 2), Triple(Widgets.TOGGLES, 2, 2), Triple(Widgets.MODES, 2, 2),

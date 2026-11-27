@@ -415,8 +415,9 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
     private fun finishPaging(vx: Float) {
         val over = edgeOver
         edgeOver = 0f
-        if (over < -width * 0.08f && sideRight) { snapToPage(currentPage); L.onSideSwipe(left = false); return }
-        if (over > width * 0.08f && sideLeft) { snapToPage(currentPage); L.onSideSwipe(left = true); return }
+        // A short pull past the edge (about a tenth of the screen) or a quick flick toward it is enough
+        if (sideRight && over < 0f && (over < -width * 0.035f || vx > minFling * 1.5f)) { snapToPage(currentPage); L.onSideSwipe(left = false); return }
+        if (sideLeft && over > 0f && (over > width * 0.035f || vx < -minFling * 1.5f)) { snapToPage(currentPage); L.onSideSwipe(left = true); return }
         val pos = scrollX.toFloat() / width.coerceAtLeast(1)
         val target = when {
             vx < -minFling -> floor(pos).toInt() + 1

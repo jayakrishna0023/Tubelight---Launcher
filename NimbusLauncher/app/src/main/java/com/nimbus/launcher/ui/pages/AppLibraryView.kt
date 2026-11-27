@@ -335,6 +335,15 @@ class AppLibraryView(private val L: Launcher) : FrameLayout(L) {
                 }
                 col.addView(AppRow(L, a), LinearLayout.LayoutParams(MATCH, 54.dp))
             }
+            if (q.isNotBlank()) col.addView(TextView(L).apply {
+                text = "Search everywhere for “$q”  ›"
+                setTextColor(Glass.contentColor); textSize = 16f; typeface = Fonts.semibold
+                setPadding(6.dp, 16.dp, 6.dp, 16.dp)
+                setOnClickListener {
+                    L.openSpotlight()
+                    L.overlays.find<com.nimbus.launcher.ui.overlay.SpotlightOverlay>()?.setQuery(q)
+                }
+            }, 0)
         }
     }
 

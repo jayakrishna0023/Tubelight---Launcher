@@ -54,6 +54,7 @@ object Widgets {
     const val FOOD = "food"
     const val GLANCE = "glance"
     const val NOTIFS = "notifs"
+    const val MAIL = "mail"
     const val ANDROID = "android"
 
     /** Sizes (columns x rows) a widget can be resized to from its long-press menu. */
@@ -62,7 +63,7 @@ object Widgets {
         SEARCH -> listOf(2 to 1, 4 to 1)
         FOOD -> listOf(4 to 1, 2 to 2, 4 to 2)
         GLANCE -> listOf(4 to 1, 4 to 2)
-        NOTIFS -> listOf(2 to 2, 4 to 2, 4 to 3)
+        NOTIFS, MAIL -> listOf(2 to 2, 4 to 2, 4 to 3)
         SHORTCUTS, TOGGLES -> listOf(4 to 1, 2 to 2, 4 to 2)
         SUGGESTIONS -> listOf(4 to 1, 4 to 2, 4 to 4)
         ANDROID -> listOf(2 to 1, 4 to 1, 2 to 2, 4 to 2, 4 to 3, 4 to 4)
@@ -100,6 +101,7 @@ object Widgets {
         FOOD -> "Food"
         GLANCE -> "At a Glance"
         NOTIFS -> "Notifications"
+        MAIL -> "Mail"
         else -> "Widget"
     }
 }
