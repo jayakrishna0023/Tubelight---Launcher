@@ -97,6 +97,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     lateinit var root: DragLayer
         private set
     private lateinit var wallView: WallpaperView
+    private var wallFx: com.nimbus.launcher.ui.WallFxView? = null
     private lateinit var wallBlurView: WallpaperView
     lateinit var home: FrameLayout
         private set
@@ -194,6 +195,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         processDirtyPrefs()
         com.nimbus.launcher.util.Modes.tick(this)
         com.nimbus.launcher.util.DailyWallpaper.tick(this)
+        wallFx?.let { fx -> fx.mode = prefs.sp.getString("wall_fx", "weather") ?: "weather"; fx.post { fx.start() } }
         WidgetRegistry.refreshAll()
         today?.refresh()
         applyRefreshRate()
@@ -238,6 +240,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
 
     override fun onStop() {
         super.onStop()
+        wallFx?.stop()
         stopped = true
         exitReach(animate = false)
         if (bound && workspace.isHomePage(workspace.currentPage)) prefs.sp.edit().putInt("last_home_page", workspace.currentPage - workspace.homeStart).apply()
@@ -301,6 +304,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         root.addView(wallView, FrameLayout.LayoutParams(MATCH, MATCH))
         wallBlurView = WallpaperView(this).apply { alpha = 0f; visibility = View.INVISIBLE }
         root.addView(wallBlurView, FrameLayout.LayoutParams(MATCH, MATCH))
+        wallFx = com.nimbus.launcher.ui.WallFxView(this)
+        root.addView(wallFx, FrameLayout.LayoutParams(MATCH, MATCH))
         home = FrameLayout(this)
         root.addView(home, FrameLayout.LayoutParams(MATCH, MATCH))
         workspace = Workspace(this)

@@ -349,6 +349,11 @@ class SettingsActivity : Activity() {
 
     private fun wallpaperPage(): View {
         val (sv, col) = ui.page()
+        val fxNow = prefs.sp.getString("wall_fx", "weather") ?: "weather"
+        val gfx = ui.group(col, "Live effects on your wallpaper")
+        for ((id, label) in listOf("weather" to "Match the weather (rain, snow, stars, glow)", "rain" to "Rain", "snow" to "Snow", "stars" to "Stars", "glow" to "Floating light", "off" to "Off"))
+            ui.checkRow(gfx, label, fxNow == id) { prefs.sp.edit().putString("wall_fx", id).apply(); refresh() }
+        ui.footer(col, "Runs only while the Home Screen is showing, at a battery-friendly 30 fps, and pauses in Battery Saver.")
         val DW = com.nimbus.launcher.util.DailyWallpaper
         val gd = ui.group(col, "Daily wallpaper")
         ui.switchRow(gd, Glyph.WALLPAPER, Palette.cyan, "New Wallpaper Every Day", DW.enabled(this), "Bing's photo of the day, changed when you open Home") { DW.setEnabled(this, it); if (it) toast("Getting today's photo…") }
@@ -560,7 +565,7 @@ class SettingsActivity : Activity() {
 
     private val effects = listOf(
         "slide" to "Slide (iOS)", "cube" to "Cube", "depth" to "Depth", "zoom" to "Zoom", "rotate" to "Rotate", "fade" to "Fade",
-        "roll" to "Roll", "flip" to "Flip", "tilt" to "Tilt", "card" to "Cards"
+        "roll" to "Roll", "flip" to "Flip", "tilt" to "Tilt", "card" to "Cards", "stack" to "Stack", "accordion" to "Accordion", "wave" to "Wave"
     )
     private fun effectLabel(e: String) = effects.firstOrNull { it.first == e }?.second?.substringBefore(" (") ?: "Slide"
 
@@ -627,6 +632,7 @@ class SettingsActivity : Activity() {
         ui.footer(col, "Tubelight uses little battery in the background (it only wakes for notifications, the island and two bedtime alarms a day).")
         val g3 = ui.group(col, "Animations")
         ui.switchRow(g3, Glyph.LOCK, Palette.graphite, "Screen-Off Animation", prefs.screenOffAnim, "Old-TV fold when you double-tap to lock") { prefs.screenOffAnim = it }
+        ui.switchRow(g3, Glyph.SPARKLE, Palette.graphite, "Wake Animation", prefs.sp.getBoolean("wake_anim", true), "Nothing-style dots ripple from the camera when the screen turns on") { prefs.sp.edit().putBoolean("wake_anim", it).apply() }
         ui.switchRow(g3, Glyph.BOLT, Palette.green, "Charging Animation", prefs.chargeAnim, "A glowing ring when you plug in on the Home Screen") { prefs.chargeAnim = it }
         return sv
     }

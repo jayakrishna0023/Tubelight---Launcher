@@ -205,6 +205,20 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
                     c.pivotY = h / 2f
                     c.rotationY = -32f * off
                 }
+                // "Stack": the new page slides over the old one, which sinks back and dims
+                "stack" -> {
+                    if (off < 0) { c.translationX = -off * w; val s = 1f - 0.1f * a; c.scaleX = s; c.scaleY = s; c.alpha = 1f - 0.5f * a } else resetPage(c)
+                }
+                // "Accordion": pages squeeze toward their edge like a folding fan
+                "accordion" -> {
+                    c.pivotX = if (off < 0) w else 0f; c.pivotY = h / 2f
+                    c.scaleX = 1f - a
+                }
+                // "Wave": pages dip and lift as they pass
+                "wave" -> {
+                    c.translationY = kotlin.math.sin(a * Math.PI).toFloat() * 36f.dp
+                    c.rotation = 6f * off
+                }
                 // realme "Card": pages shrink into cards and slide together
                 "card" -> {
                     val k = (a * 3f).coerceAtMost(1f)

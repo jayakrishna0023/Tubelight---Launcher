@@ -33,7 +33,7 @@ import kotlin.math.sin
 class PieMenuOverlay(L: Launcher, private val cx0: Float = -1f, private val cy0: Float = -1f) : Overlay(L) {
     private class Group(val title: String, val apps: List<AppInfo>)
 
-    private val groups: List<Group> = run {
+    private val allGroups: List<Group> = run {
         val out = ArrayList<Group>()
         val fav = ShortcutApps.resolve(L, 12)
         if (fav.isNotEmpty()) out += Group("Favourites", fav)
@@ -41,10 +41,20 @@ class PieMenuOverlay(L: Launcher, private val cx0: Float = -1f, private val cy0:
         for (c in Categorizer.order) {
             val list = by[c] ?: continue
             if (list.isNotEmpty()) out += Group(c, L.model.stats.top(list, list.size).let { t -> t + list.filter { it !in t } })
-            if (out.size >= 8) break
         }
         out
     }
+    private val groups: List<Group> = allGroups.take(8)
+
+    // "All Apps": every group as an iPhone App Library box, scrollable
+    private var library = false
+    private var libT = 0f
+    private var scrollY = 0f
+    private var downY = 0f
+    private var downScroll = 0f
+    private var moved = false
+    private val libRects = ArrayList<Pair<RectF, Group>>()
+    private var openGroup: Group? = null
 
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -94,27 +104,33 @@ class PieMenuOverlay(L: Launcher, private val cx0: Float = -1f, private val cy0:
 
     override fun onBack(): Boolean {
         if (open >= 0) { closeBox(); return true }
+        if (library) { library = false; invalidate(); return true }
         return false
     }
 
-    private fun openBox(i: Int) {
-        open = i; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+    private fun openBox(i: Int) = openGroup(groups[i])
+
+    private fun openGroup(g: Group) {
+        openGroup = g; open = 0; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
         animT(0f, 1f, 280) { openT = it }
     }
 
-    private fun closeBox() { open = -1; openT = 0f; hover = -1; invalidate() }
+    private fun closeBox() { open = -1; openGroup = null; openT = 0f; hover = -1; invalidate() }
 
     private fun angleOf(i: Int) = -Math.PI / 2 + 2 * Math.PI * i / groups.size.coerceAtLeast(1)
 
     override fun onDraw(c: Canvas) {
         p.color = 0x66000000; c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
         if (groups.isEmpty()) return
-        if (open >= 0) { drawBox(c, groups[open]); return }
+        openGroup?.let { if (open >= 0) { drawBox(c, it); return } }
+        if (library) { drawLibrary(c); return }
         val e = t.coerceIn(0f, 1.2f)
         p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f.dp; p.color = 0x40FFFFFF
         c.drawCircle(cx, cy, ring * e, p); p.style = Paint.Style.FILL
-        p.color = 0x33FFFFFF; c.drawCircle(cx, cy, 26f.dp * e, p)
-        p.color = Color.WHITE; c.drawCircle(cx, cy, 5f.dp * e, p)
+        p.color = 0x4DFFFFFF; c.drawCircle(cx, cy, 30f.dp * e, p)
+        tp.textSize = 11f.sp; tp.alpha = (255 * min(e, 1f)).toInt(); tp.typeface = Fonts.bold
+        c.drawText("All", cx, cy - 1f.dp, tp); c.drawText("Apps", cx, cy + 12f.dp, tp)
+        tp.typeface = Fonts.semibold
         groups.forEachIndexed { i, g ->
             val ang = angleOf(i) + (1f - e) * 0.6
             val x = cx + (cos(ang) * ring * e).toFloat()
@@ -136,6 +152,47 @@ class PieMenuOverlay(L: Launcher, private val cx0: Float = -1f, private val cy0:
             tp.textSize = 15f.sp; tp.alpha = 255
             c.drawText("${groups[hover].title} · ${groups[hover].apps.size} apps", cx, cy + ring + tile + 22f.dp, tp)
         }
+    }
+
+    private fun drawLibrary(c: Canvas) {
+        libRects.clear()
+        val pad = 18f.dp
+        val cols = 2
+        val bw = (width - pad * (cols + 1)) / cols
+        val bh = bw + 26f.dp
+        val top = L.insetTop + 64f.dp
+        tp.textSize = 28f.sp; tp.alpha = 255; tp.typeface = Fonts.bold; tp.textAlign = Paint.Align.LEFT
+        c.drawText("App Library", pad, L.insetTop + 44f.dp - scrollY, tp)
+        tp.textAlign = Paint.Align.CENTER; tp.typeface = Fonts.semibold
+        allGroups.forEachIndexed { i, g ->
+            val l = pad + (i % cols) * (bw + pad)
+            val t = top + (i / cols) * (bh + pad) - scrollY
+            if (t > height || t + bh < 0) return@forEachIndexed
+            rf.set(l, t, l + bw, t + bw)
+            p.color = 0x40FFFFFF; c.drawRoundRect(rf, 24f.dp, 24f.dp, p)
+            val ip = bw * 0.08f; val big = (bw - ip * 3) / 2
+            g.apps.take(3).forEachIndexed { k, a ->
+                val x = l + ip + (k % 2) * (big + ip); val y = t + ip + (k / 2) * (big + ip)
+                L.model.icon(a.key)?.let { b -> dst.set(x, y, x + big, y + big); c.drawBitmap(b, null, dst, bp) }
+            }
+            // iPhone-style mini cluster in the last corner
+            val sx = l + ip * 2 + big; val sy = t + ip * 2 + big
+            val sm = (big - ip * 0.5f) / 2
+            if (g.apps.size <= 4) g.apps.getOrNull(3)?.let { a -> L.model.icon(a.key)?.let { b -> dst.set(sx, sy, sx + big, sy + big); c.drawBitmap(b, null, dst, bp) } }
+            else g.apps.drop(3).take(4).forEachIndexed { k, a ->
+                val x = sx + (k % 2) * (sm + ip * 0.5f); val y = sy + (k / 2) * (sm + ip * 0.5f)
+                L.model.icon(a.key)?.let { b -> dst.set(x, y, x + sm, y + sm); c.drawBitmap(b, null, dst, bp) }
+            }
+            tp.textSize = 12.5f.sp
+            c.drawText(TextUtils.ellipsize(g.title, tp, bw, TextUtils.TruncateAt.END).toString(), l + bw / 2, t + bw + 18f.dp, tp)
+            libRects += RectF(l, t, l + bw, t + bh) to g
+        }
+    }
+
+    private fun maxScroll(): Float {
+        val pad = 18f.dp; val bw = (width - pad * 3) / 2; val bh = bw + 26f.dp
+        val rows = (allGroups.size + 1) / 2
+        return (L.insetTop + 64f.dp + rows * (bh + pad) + 40f.dp - height).coerceAtLeast(0f)
     }
 
     private fun drawBox(c: Canvas, g: Group) {
@@ -188,6 +245,20 @@ class PieMenuOverlay(L: Launcher, private val cx0: Float = -1f, private val cy0:
             }
             return true
         }
+        if (library) {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downY = e.y; downScroll = scrollY; moved = false }
+                MotionEvent.ACTION_MOVE -> {
+                    if (kotlin.math.abs(e.y - downY) > 10f.dp) moved = true
+                    if (moved) { scrollY = (downScroll - (e.y - downY)).coerceIn(0f, maxScroll()); invalidate() }
+                }
+                MotionEvent.ACTION_UP -> if (!moved) {
+                    val g = libRects.firstOrNull { it.first.contains(e.x, e.y) }?.second
+                    if (g != null) openGroup(g)
+                }
+            }
+            return true
+        }
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 val s = pick(e.x, e.y)
@@ -195,7 +266,11 @@ class PieMenuOverlay(L: Launcher, private val cx0: Float = -1f, private val cy0:
             }
             MotionEvent.ACTION_UP -> {
                 val s = pick(e.x, e.y)
-                if (s >= 0) openBox(s) else dismiss(true)
+                when {
+                    s >= 0 -> openBox(s)
+                    hypot(e.x - cx, e.y - cy) < 40f.dp -> { library = true; scrollY = 0f; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); invalidate() }
+                    else -> dismiss(true)
+                }
             }
             MotionEvent.ACTION_CANCEL -> { hover = -1; invalidate() }
         }

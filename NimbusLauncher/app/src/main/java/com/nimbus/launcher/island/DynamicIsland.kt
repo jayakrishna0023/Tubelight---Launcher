@@ -184,6 +184,7 @@ class DynamicIsland(private val svc: AccessibilityService) {
                 Intent.ACTION_SCREEN_ON -> {
                     // Wake animation over the lock screen: the island drops a padlock (it swings open on unlock)
                     val locked = try { km.isKeyguardLocked } catch (e: Exception) { false }
+                    if (locked && prefs.sp.getBoolean("wake_anim", true)) try { WakeDots(svc, holeCx, holeCy).play() } catch (_: Exception) {}
                     if (prefs.islandLive && locked) showStatus(com.nimbus.launcher.util.Glyph.LOCK, "${batteryLevel()}%", 0xFFFFFFFF.toInt(), 1500) else apply()
                 }
                 Intent.ACTION_BATTERY_LOW -> if (prefs.islandCharging) { chargeLevel = batteryLevel(); show(Kind.LOWBAT, 3200) }
@@ -370,7 +371,7 @@ class DynamicIsland(private val svc: AccessibilityService) {
             Kind.STATUS -> {
                 statusPaint.textSize = 13.5f * svc.resources.displayMetrics.scaledDensity
                 statusPaint.typeface = com.nimbus.launcher.util.Fonts.semibold
-                RectF(l, t, (l + pillH + dp(40f) + statusPaint.measureText(statusText)).coerceAtMost(screenW - dp(8f)), t + pillH)
+                RectF(l, t, (l + pillH + dp(58f) + statusPaint.measureText(statusText)).coerceAtMost(screenW - dp(8f)), t + pillH)
             }
             Kind.CHARGING -> RectF(l, t, (l + pillH + dp(176f)).coerceAtMost(screenW - dp(8f)), t + pillH)
             Kind.NOTIF -> RectF(dp(7f), dp(5f), screenW - dp(7f), dp(5f) + dp(98f))
