@@ -10,6 +10,7 @@ local.properties
 # Release files are published on GitHub Releases, not in git
 *.apk
 *.aab
+!releases/*.apk
 
 # Signing secrets: never commit
 *.jks

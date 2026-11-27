@@ -623,13 +623,12 @@ class SettingsActivity : Activity() {
         val (sv, col) = ui.page()
         val g = ui.group(col, "Clear all")
         ui.switchRow(g, Glyph.HOME, Palette.blue, "Return to Tubelight After Clear All", prefs.homeGuard,
-            "If realme shows its own Home Screen, Tubelight comes straight back (needs Tubelight Gestures)") { prefs.homeGuard = it }
+            "Uses Usage access to notice when Tubelight was closed (no screen watching)") { prefs.homeGuard = it }
         ui.footer(col, "realme's recents screen is part of realme's own launcher, so after Clear all it can drop you on realme's Home Screen. With this on, Tubelight jumps back right away. With Usage access, it also checks when Tubelight itself was closed.")
         val pm = getSystemService(android.os.PowerManager::class.java)
         val g2 = ui.group(col, "Stop realme closing Tubelight")
         ui.row(g2, Glyph.BATTERY, Palette.green, "Don't Optimise Battery", if (pm.isIgnoringBatteryOptimizations(packageName)) "Allowed" else "Off") {
-            if (!safeStart(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, android.net.Uri.parse("package:$packageName"))))
-                safeStart(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            safeStart(Intent(android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         }
         ui.row(g2, Glyph.GEAR, Palette.gray, "App Battery Settings", subtitle = "Battery usage: turn on Allow background activity and Allow auto launch") {
             safeStart(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))

@@ -5,5 +5,5 @@
     <string name="care_name">Device Care</string>
     <string name="badge_service_name">Tubelight Badges &amp; Now Playing</string>
     <string name="gesture_service_name">Tubelight Gestures</string>
-    <string name="gesture_service_desc">Shows the Tubelight Dynamic Island around your front camera, and lets Tubelight Launcher lock the screen on double-tap, open the notification shade and take screenshots. It also notices when the realme Home Screen appears after Clear all, so Tubelight can come back. Tubelight does not read the content of your screen or other apps.</string>
+    <string name="gesture_service_desc">Shows the Tubelight Dynamic Island around your front camera, and lets Tubelight Launcher lock the screen on double-tap, open the notification shade and take screenshots. Tubelight does not read the content of your screen or other apps.</string>
 </resources>

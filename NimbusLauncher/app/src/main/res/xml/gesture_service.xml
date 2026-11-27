@@ -4,6 +4,6 @@
     android:accessibilityFeedbackType="feedbackGeneric"
     android:canRetrieveWindowContent="false"
     android:description="@string/gesture_service_desc"
-    android:notificationTimeout="150"
-    android:packageNames="com.nimbus.launcher,com.android.launcher"
+    android:notificationTimeout="300"
+    android:packageNames="com.nimbus.launcher"
     android:settingsActivity="com.nimbus.launcher.settings.SettingsActivity" />
