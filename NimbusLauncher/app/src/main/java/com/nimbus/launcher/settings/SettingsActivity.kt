@@ -349,6 +349,13 @@ class SettingsActivity : Activity() {
 
     private fun wallpaperPage(): View {
         val (sv, col) = ui.page()
+        val DW = com.nimbus.launcher.util.DailyWallpaper
+        val gd = ui.group(col, "Daily wallpaper")
+        ui.switchRow(gd, Glyph.WALLPAPER, Palette.cyan, "New Wallpaper Every Day", DW.enabled(this), "Bing's photo of the day, changed when you open Home") { DW.setEnabled(this, it); if (it) toast("Getting today's photo…") }
+        if (DW.enabled(this)) ui.row(gd, Glyph.REFRESH, Palette.blue, "Get Today's Photo Now", chevron = false) {
+            toast("Getting today's photo…"); DW.apply(this) { ok -> toast(if (ok) "Wallpaper updated" else "Couldn't get the photo. Check your internet.") }
+        }
+        ui.footer(col, "Inspired by Olauncher. Only bing.com is contacted, once a day, and only when this is on.")
         ui.header(col, "Tubelight wallpapers")
         val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val (sw, sh) = 104.dp to 200.dp

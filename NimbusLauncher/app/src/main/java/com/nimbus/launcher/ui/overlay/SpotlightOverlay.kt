@@ -348,6 +348,7 @@ class SpotlightOverlay(L: Launcher) : Overlay(L) {
         val engine = L.prefs.searchEngine
         val rows = mutableListOf(
             Row("Search ${SearchEngine.engineName(engine)}", "“$q”", GlyphDrawable(Glyph.SEARCH, Color.WHITE, 2.4f), 0xFF007AFF.toInt()) { openWeb(q) },
+            Row("Wikipedia", "Quick answer for “$q”", GlyphDrawable(Glyph.INFO, Color.WHITE, 2f), 0xFF636366.toInt()) { wiki(q) },
             Row("Play Store", "Find apps for “$q”", GlyphDrawable(Glyph.PACKAGE, Color.WHITE, 2f), 0xFF34C759.toInt()) {
                 if (!context.safeStart(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?q=${Uri.encode(q)}"))))
                     context.safeStart(Intent(Intent.ACTION_VIEW, Uri.parse("https://play.google.com/store/search?q=${Uri.encode(q)}")))
@@ -363,6 +364,26 @@ class SpotlightOverlay(L: Launcher) : Overlay(L) {
             }
         )
         card(rows)
+    }
+
+    /** Kvaesitso-style quick answer: fetched only when you tap, shown in place. */
+    private fun wiki(q: String) {
+        context.toast("Looking up “$q”…")
+        com.nimbus.launcher.util.Exec.io.execute {
+            val r = try {
+                val c = java.net.URL("https://en.wikipedia.org/api/rest_v1/page/summary/" + Uri.encode(q.trim().replace(' ', '_'))).openConnection() as java.net.HttpURLConnection
+                c.connectTimeout = 8000; c.readTimeout = 8000; c.setRequestProperty("User-Agent", "TubelightLauncher (Android)")
+                val o = org.json.JSONObject(c.inputStream.bufferedReader().use { it.readText() })
+                Triple(o.optString("title", q), o.optString("extract", ""), o.optJSONObject("content_urls")?.optJSONObject("mobile")?.optString("page"))
+            } catch (e: Exception) { null }
+            com.nimbus.launcher.util.Exec.main.post {
+                if (r == null || r.second.isBlank()) { context.toast("No Wikipedia article for “$q”"); return@post }
+                IosAlert.show(L, r.first, r.second.take(700), listOf(
+                    IosAlert.Button("Close", IosAlert.CANCEL),
+                    IosAlert.Button("Open Article") { r.third?.let { u -> context.safeStart(Intent(Intent.ACTION_VIEW, Uri.parse(u))); dismiss(false) } }
+                ))
+            }
+        }
     }
 
     private fun openWeb(q: String) {

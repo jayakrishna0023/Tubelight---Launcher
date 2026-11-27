@@ -4,10 +4,14 @@ Original design inspired by iOS 26 "Liquid Glass"; no Apple assets are used. And
 
 | File | Install from | What's different |
 |---|---|---|
-| `TubelightLauncher-Full-v2.2.0.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
-| `TubelightLauncher-v2.2.0.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
+| `TubelightLauncher-Full-v2.3.0.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
+| `TubelightLauncher-v2.3.0.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
 
 **Why two files:** In India, Google Play Protect blocks apps installed from WhatsApp, a browser or a file manager if they contain a **notification listener** or **accessibility service**. v1.0 had both and v1.1 still had the notification listener, so both showed "App not installed". The standard edition contains neither. Installing from a PC over USB isn't covered by that rule, so the Full edition can include them. Both editions use the same package and key, so either one updates the other and keeps your home screen.
+
+### v2.3.0: daily wallpaper and Wikipedia answers
+- **Daily wallpaper** (from Olauncher): Settings › Wallpaper › "New Wallpaper Every Day" sets Bing's photo of the day as your Home Screen wallpaper, changed once a day when you open Home. "Get Today's Photo Now" changes it immediately. Off by default; only bing.com is contacted.
+- **Wikipedia quick answers** (from Kvaesitso): every search has a "Wikipedia" row. Tap it to see a short summary in place, with "Open Article" for the full page. Nothing is sent to Wikipedia until you tap.
 
 ### v2.2.0: Tubelight Launcher, open source
 - **New name:** Nimbus Launcher is now **Tubelight Launcher**. The app id stays `com.nimbus.launcher`, so updating keeps all your settings, widgets and permissions.
@@ -224,7 +228,7 @@ I pulled `OplusLauncher.apk` from your narzo 50 Pro (realme UI 5.0, Android 14) 
 
 ## Install on your phone
 
-1. Send `TubelightLauncher-v2.2.0.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
+1. Send `TubelightLauncher-v2.3.0.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
 2. Tap it and choose **Install**. If asked, allow **Install unknown apps**. If a Play Protect sheet appears, tap **More details › Install anyway**.
 3. Open **Tubelight Settings** (new grey gear icon) and tap **Set as Default Home App**.
    Or go to Settings › Apps › Default apps › **Home screen** › Tubelight Launcher.
@@ -246,7 +250,7 @@ If Android says a setting is **"Restricted"** (Android 13+ does this for sideloa
 
 On realme UI: go to Settings › About device › Version and tap **Build number** 7 times. Then go to Settings › Additional settings › Developer options and turn on **USB debugging**. Connect the phone, set USB to **File transfer**, and tap **Allow** on the phone. Then run this from this folder:
 
-`adb install -r TubelightLauncher-Full-v2.2.0.apk`
+`adb install -r TubelightLauncher-Full-v2.3.0.apk`
 
 Finally, go to Settings › Accessibility › **Tubelight Gestures** and turn it on.
 

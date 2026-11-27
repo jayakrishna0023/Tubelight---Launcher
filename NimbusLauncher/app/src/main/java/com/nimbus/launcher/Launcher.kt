@@ -193,6 +193,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         super.onResume()
         processDirtyPrefs()
         com.nimbus.launcher.util.Modes.tick(this)
+        com.nimbus.launcher.util.DailyWallpaper.tick(this)
         WidgetRegistry.refreshAll()
         today?.refresh()
         applyRefreshRate()
