@@ -1,0 +1,415 @@
+package com.nimbus.launcher.model
+
+import android.content.ComponentName
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
+import android.content.pm.PackageManager
+import android.content.pm.ShortcutInfo
+import android.graphics.Bitmap
+import android.net.Uri
+import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
+import android.provider.AlarmClock
+import android.provider.MediaStore
+import android.provider.Telephony
+import com.nimbus.launcher.NimbusApp
+import com.nimbus.launcher.util.Exec
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+
+class LauncherModel(private val app: NimbusApp) {
+    private val la = app.getSystemService(LauncherApps::class.java)
+    private val um = app.getSystemService(UserManager::class.java)
+    val stats = LaunchStats(app)
+
+    @Volatile var apps: List<AppInfo> = emptyList()
+        private set
+    private var byKey: Map<String, AppInfo> = emptyMap()
+    var layout = HomeLayout()
+        private set
+    var loaded = false
+        private set
+
+    private val layoutFile = File(app.filesDir, "layout.json")
+    private val knownFile = File(app.filesDir, "known_apps.json")
+
+    fun interface Listener { fun onModelChanged(what: Int) }
+    private val listeners = CopyOnWriteArrayList<Listener>()
+    fun addListener(l: Listener) { listeners += l }
+    fun removeListener(l: Listener) { listeners -= l }
+    fun notifyChanged(what: Int) = Exec.ui { listeners.forEach { it.onModelChanged(what) } }
+
+    fun app(key: String): AppInfo? = byKey[key]
+
+    fun icon(key: String): Bitmap? = app.icons.get(key) ?: byKey[key]?.let { app.icons.load(it) }
+
+    val visibleApps: List<AppInfo>
+        get() {
+            val hidden = app.prefs.hiddenApps
+            return if (hidden.isEmpty()) apps else apps.filter { it.key !in hidden }
+        }
+
+    fun isVisible(key: String) = byKey.containsKey(key) && key !in app.prefs.hiddenApps
+
+    fun keyFor(cn: ComponentName, user: UserHandle) = "${cn.flattenToShortString()}#${um.getSerialNumberForUser(user)}"
+
+    fun userFor(serial: Long): UserHandle = um.getUserForSerialNumber(serial) ?: Process.myUserHandle()
+
+    // ---------------------------------------------------------------- loading
+
+    fun load(onDone: () -> Unit) {
+        Exec.bg.execute {
+            val list = queryApps()
+            val map = list.associateBy { it.key }
+            val saved = readLayout()
+            val known = readKnown()
+            val lay = saved ?: buildDefault(list)
+            if (saved != null) {
+                val newKeys = list.map { it.key }.filter { it !in known && it !in lay.appKeys() }
+                if (app.prefs.newAppsToHome) appendApps(lay, newKeys)
+            }
+            lay.normalize(app.prefs.gridCols, app.prefs.gridRows, app.prefs.dockCount) { map.containsKey(it) }
+            writeKnown(list.map { it.key })
+            app.icons.loadAll(list)
+            val json = lay.toJson().toString()
+            Exec.main.post {
+                apps = list
+                byKey = map
+                layout = lay
+                loaded = true
+                writeLayoutAsync(json)
+                onDone()
+                notifyChanged(APPS or LAYOUT)
+            }
+        }
+    }
+
+    /** Re-queries apps after install/uninstall/update and reconciles the home screen. */
+    fun reloadApps(changedPackages: Collection<String> = emptyList()) {
+        Exec.bg.execute {
+            val list = queryApps()
+            val map = list.associateBy { it.key }
+            for (a in list) if (a.pkg in changedPackages) app.icons.forget(a.key)
+            app.icons.loadAll(list)
+            val known = readKnown()
+            val newKeys = list.map { it.key }.filter { it !in known }
+            writeKnown(list.map { it.key })
+            Exec.main.post {
+                apps = list
+                byKey = map
+                val placed = layout.appKeys()
+                if (app.prefs.newAppsToHome) appendApps(layout, newKeys.filter { it !in placed })
+                normalize()
+                saveLayout()
+                notifyChanged(APPS or LAYOUT)
+            }
+        }
+    }
+
+    fun reloadIcons(onDone: () -> Unit) {
+        Exec.bg.execute {
+            app.icons.loadAll(apps)
+            Exec.main.post { onDone(); notifyChanged(ICONS) }
+        }
+    }
+
+    private fun queryApps(): List<AppInfo> {
+        val out = ArrayList<AppInfo>()
+        val self = app.packageName
+        for (user in la.profiles) {
+            val serial = um.getSerialNumberForUser(user)
+            val list = try { la.getActivityList(null, user) } catch (e: Exception) { emptyList() }
+            for (info in list) {
+                val cn = info.componentName
+                if (cn.packageName == self && cn.className.endsWith(".Launcher")) continue
+                val ai = info.applicationInfo
+                val lastUpdate = try { File(ai.sourceDir).lastModified() } catch (e: Exception) { 0L }
+                val label = info.label?.toString()?.trim().orEmpty().ifEmpty { cn.packageName }
+                val a = AppInfo(
+                    key = "${cn.flattenToShortString()}#$serial",
+                    component = cn, user = user, userSerial = serial,
+                    label = app.prefs.appRename("${cn.flattenToShortString()}#$serial") ?: label,
+                    firstInstall = info.firstInstallTime,
+                    lastUpdate = lastUpdate,
+                    category = ai.category,
+                    isSystem = (ai.flags and ApplicationInfo.FLAG_SYSTEM) != 0 && (ai.flags and ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) == 0,
+                    info = info
+                )
+                a.libraryCategory = Categorizer.categorize(a)
+                out += a
+            }
+        }
+        out.sortWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+        return out
+    }
+
+    // ---------------------------------------------------------------- layout
+
+    fun normalize() {
+        layout.normalize(app.prefs.gridCols, app.prefs.gridRows, app.prefs.dockCount) { byKey.containsKey(it) }
+    }
+
+    fun saveLayout() {
+        writeLayoutAsync(layout.toJson().toString())
+    }
+
+    fun replaceLayout(newLayout: HomeLayout) {
+        layout = newLayout
+        normalize()
+        saveLayout()
+        notifyChanged(LAYOUT)
+    }
+
+    fun addToHome(key: String): Boolean {
+        if (layout.findApp(key) != null) return false
+        appendApps(layout, listOf(key))
+        normalize()
+        saveLayout()
+        notifyChanged(LAYOUT)
+        return true
+    }
+
+    fun addShortcut(item: ShortcutItem) {
+        layout.pages.last().add(item)
+        normalize()
+        saveLayout()
+        notifyChanged(LAYOUT)
+    }
+
+    /**
+     * "Clean Up Home Screen": removes every app icon from the Home Screen (apps stay installed and in the
+     * App Library), keeps the first page's widgets and folders, and fills the page with live widgets.
+     */
+    fun cleanHome(withMusic: Boolean) {
+        val cols = app.prefs.gridCols
+        val rows = app.prefs.gridRows
+        val first = layout.pages.firstOrNull() ?: mutableListOf()
+        val keep = first.filter { it is WidgetItem || it is FolderItem }.toMutableList()
+        var used = keep.sumOf { it.spanX * it.spanY }
+        fun has(kind: String) = keep.any { it is WidgetItem && it.kind == kind }
+        fun tryAdd(kind: String, atTop: Boolean) {
+            if (has(kind) || used + 4 * 2 > cols * rows) return
+            val w = WidgetItem(Ids.next(), kind, minOf(4, cols), 2)
+            if (atTop) keep.add(0, w) else keep.add(w)
+            used += w.spanX * w.spanY
+        }
+        tryAdd(Widgets.WEATHER, true)
+        if (withMusic) tryAdd(Widgets.MUSIC, false)
+        tryAdd(Widgets.SUGGESTIONS, false)
+        layout.pages.clear()
+        layout.pages.add(keep)
+        app.prefs.newAppsToHome = false
+        normalize()
+        saveLayout()
+        notifyChanged(LAYOUT)
+    }
+
+    /**
+     * Nothing Phone-style Home Screen, every app in the App Library:
+     * page 1 dot clock, Smart Stack and app shortcuts; page 2 Quick Toggles, Modes and Screen Time.
+     */
+    fun nothingHome() {
+        val wide = minOf(4, app.prefs.gridCols)
+        val page1 = mutableListOf<Item>(
+            WidgetItem(Ids.next(), Widgets.DOTCLOCK, wide, 2),
+            WidgetItem(Ids.next(), Widgets.SMARTSTACK, wide, 2),
+            WidgetItem(Ids.next(), Widgets.SHORTCUTS, wide, 2)
+        )
+        val page2 = mutableListOf<Item>(
+            WidgetItem(Ids.next(), Widgets.TOGGLES, wide, 2),
+            WidgetItem(Ids.next(), Widgets.MODES, wide, 2),
+            WidgetItem(Ids.next(), Widgets.SCREENTIME, wide, 2)
+        )
+        layout.pages.clear()
+        layout.pages.add(page1)
+        layout.pages.add(page2)
+        app.prefs.newAppsToHome = false
+        normalize()
+        saveLayout()
+        notifyChanged(LAYOUT)
+    }
+
+    /** Puts a widget at the top of the first Home Screen page (from Settings, even when the layout is locked). */
+    fun addWidgetToTop(kind: String, sx: Int, sy: Int) {
+        if (layout.pages.isEmpty()) layout.pages.add(mutableListOf())
+        layout.pages[0].add(0, WidgetItem(Ids.next(), kind, sx.coerceAtMost(app.prefs.gridCols), sy))
+        normalize()
+        saveLayout()
+        notifyChanged(LAYOUT)
+    }
+
+    fun resetLayout() {
+        layout = buildDefault(apps)
+        normalize()
+        saveLayout()
+        notifyChanged(LAYOUT)
+    }
+
+    private fun appendApps(lay: HomeLayout, keys: List<String>) {
+        if (keys.isEmpty()) return
+        if (lay.pages.isEmpty()) lay.pages.add(mutableListOf())
+        val last = lay.pages.last()
+        keys.forEach { last.add(AppItem(Ids.next(), it)) }
+    }
+
+    private fun readLayout(): HomeLayout? = try {
+        if (layoutFile.exists()) HomeLayout.fromJson(JSONObject(layoutFile.readText())) else null
+    } catch (e: Exception) {
+        null
+    }
+
+    private fun writeLayoutAsync(json: String) {
+        Exec.io.execute {
+            synchronized(layoutFile) {
+                try {
+                    val tmp = File(layoutFile.path + ".tmp")
+                    tmp.writeText(json)
+                    if (!tmp.renameTo(layoutFile)) { layoutFile.writeText(json); tmp.delete() }
+                } catch (_: Exception) {}
+            }
+        }
+    }
+
+    private fun readKnown(): Set<String> = try {
+        if (!knownFile.exists()) emptySet() else {
+            val a = JSONArray(knownFile.readText())
+            (0 until a.length()).map { a.getString(it) }.toSet()
+        }
+    } catch (e: Exception) {
+        emptySet()
+    }
+
+    private fun writeKnown(keys: List<String>) {
+        try { knownFile.writeText(JSONArray(keys).toString()) } catch (_: Exception) {}
+    }
+
+    private fun buildDefault(list: List<AppInfo>): HomeLayout {
+        val pm = app.packageManager
+        fun pkgFor(i: Intent): String? = try {
+            pm.resolveActivity(i, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+                ?.takeIf { it != "android" && !it.contains("resolver", true) }
+        } catch (e: Exception) { null }
+        fun first(pkg: String?): AppInfo? = pkg?.let { p -> list.firstOrNull { it.pkg == p && !it.isWork } }
+        fun pkgs(vararg p: String): AppInfo? = p.firstNotNullOfOrNull { first(it) }
+        fun cat(c: String): AppInfo? = first(pkgFor(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, c)))
+        fun cls(suffix: String): AppInfo? = list.firstOrNull { it.pkg == app.packageName && it.component.className.endsWith(suffix) }
+
+        val dock = listOfNotNull(
+            first(pkgFor(Intent(Intent.ACTION_DIAL))) ?: pkgs("com.google.android.dialer", "com.android.dialer", "com.oplus.dialer"),
+            first(Telephony.Sms.getDefaultSmsPackage(app)) ?: pkgs("com.google.android.apps.messaging", "com.android.mms"),
+            first(pkgFor(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))) ?: pkgs("com.android.chrome"),
+            first(pkgFor(Intent(MediaStore.ACTION_IMAGE_CAPTURE))) ?: pkgs("com.oplus.camera", "com.android.camera", "com.google.android.GoogleCamera")
+        ).distinctBy { it.key }.take(app.prefs.dockCount)
+
+        val used = LinkedHashSet<String>()
+        dock.forEach { used += it.key }
+        val preferred = listOfNotNull(
+            cat(Intent.CATEGORY_APP_GALLERY) ?: pkgs("com.google.android.apps.photos", "com.coloros.gallery3d"),
+            first(pkgFor(Intent(AlarmClock.ACTION_SHOW_ALARMS))) ?: pkgs("com.google.android.deskclock", "com.coloros.alarmclock"),
+            cat(Intent.CATEGORY_APP_CALENDAR) ?: pkgs("com.google.android.calendar"),
+            pkgs("com.android.settings"),
+            pkgs("com.android.vending"),
+            cat(Intent.CATEGORY_APP_MAPS) ?: pkgs("com.google.android.apps.maps"),
+            pkgs("com.google.android.youtube"),
+            cat(Intent.CATEGORY_APP_EMAIL) ?: pkgs("com.google.android.gm"),
+            pkgs("com.whatsapp"),
+            pkgs("com.instagram.android"),
+            cat(Intent.CATEGORY_APP_MUSIC) ?: pkgs("com.spotify.music", "com.google.android.apps.youtube.music"),
+            cat(Intent.CATEGORY_APP_CALCULATOR) ?: pkgs("com.google.android.calculator", "com.coloros.calculator"),
+            pkgs("com.google.android.apps.nbu.files", "com.coloros.filemanager", "com.android.documentsui"),
+            pkgs("com.phonepe.app", "com.google.android.apps.nbu.paisa.user", "net.one97.paytm"),
+            cls(".OptimizerActivity"),
+            cls(".SettingsActivity")
+        ).filter { used.add(it.key) }
+
+        val page0 = mutableListOf<Item>(
+            WidgetItem(Ids.next(), Widgets.CALENDAR, 2, 2),
+            WidgetItem(Ids.next(), Widgets.BATTERY, 2, 2)
+        )
+        preferred.forEach { page0 += AppItem(Ids.next(), it.key) }
+        val pages = mutableListOf(page0)
+        // Remaining user-installed apps on following pages; system apps stay in App Library
+        val rest = list.filter { it.key !in used && (!it.isSystem || it.isWork) }
+        var cur = mutableListOf<Item>()
+        val per = app.prefs.gridCols * app.prefs.gridRows
+        for (a in rest) {
+            cur += AppItem(Ids.next(), a.key)
+            if (cur.size >= per) { pages += cur; cur = mutableListOf() }
+        }
+        if (cur.isNotEmpty()) pages += cur
+        return HomeLayout(pages, dock.map { AppItem(Ids.next(), it.key) as Item }.toMutableList())
+    }
+
+    // ---------------------------------------------------------------- shortcuts
+
+    fun hasShortcutPermission(): Boolean = try { la.hasShortcutHostPermission() } catch (e: Exception) { false }
+
+    fun shortcutsFor(a: AppInfo): List<ShortcutInfo> {
+        if (!hasShortcutPermission()) return emptyList()
+        return try {
+            val q = LauncherApps.ShortcutQuery()
+                .setPackage(a.pkg)
+                .setActivity(a.component)
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+            (la.getShortcuts(q, a.user) ?: emptyList())
+                .filter { it.isEnabled }
+                .sortedWith(compareBy<ShortcutInfo>({ if (it.isDeclaredInManifest) 0 else 1 }, { it.rank }))
+                .take(4)
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun pinnedShortcut(item: ShortcutItem): ShortcutInfo? {
+        if (!hasShortcutPermission()) return null
+        return try {
+            val q = LauncherApps.ShortcutQuery().setPackage(item.pkg).setShortcutIds(listOf(item.shortcutId))
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+            la.getShortcuts(q, userFor(item.userSerial))?.firstOrNull()
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    fun unpinShortcut(item: ShortcutItem) {
+        try {
+            val user = userFor(item.userSerial)
+            val q = LauncherApps.ShortcutQuery().setPackage(item.pkg).setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED)
+            val remaining = (la.getShortcuts(q, user) ?: emptyList()).map { it.id }.filter { it != item.shortcutId }
+            la.pinShortcuts(item.pkg, remaining, user)
+        } catch (_: Exception) {}
+    }
+
+    // ---------------------------------------------------------------- package callbacks
+
+    private val callback = object : LauncherApps.Callback() {
+        override fun onPackageRemoved(packageName: String, user: UserHandle) = reloadApps(listOf(packageName))
+        override fun onPackageAdded(packageName: String, user: UserHandle) = reloadApps(listOf(packageName))
+        override fun onPackageChanged(packageName: String, user: UserHandle) = reloadApps(listOf(packageName))
+        override fun onPackagesAvailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reloadApps(packageNames.toList())
+        override fun onPackagesUnavailable(packageNames: Array<out String>, user: UserHandle, replacing: Boolean) = reloadApps(packageNames.toList())
+        override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) {
+            notifyChanged(SHORTCUTS)
+        }
+    }
+
+    private var registered = false
+    fun registerCallbacks() {
+        if (registered) return
+        registered = true
+        la.registerCallback(callback, Exec.main)
+    }
+
+    fun exportJson(): JSONObject = layout.toJson()
+
+    companion object {
+        const val APPS = 1
+        const val LAYOUT = 2
+        const val ICONS = 4
+        const val SHORTCUTS = 8
+    }
+}

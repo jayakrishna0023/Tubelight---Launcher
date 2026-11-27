@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Full edition only: optional accessibility service for double-tap lock, screenshots and recents.
+     Install this edition over USB (adb install -r), because Play Protect blocks accessibility apps
+     sideloaded from WhatsApp / browsers / file managers in India. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <service
+            android:name=".service.BadgeService"
+            android:exported="true"
+            android:label="@string/badge_service_name"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <service
+            android:name=".service.GestureService"
+            android:exported="true"
+            android:label="@string/gesture_service_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/gesture_service" />
+        </service>
+    </application>
+</manifest>

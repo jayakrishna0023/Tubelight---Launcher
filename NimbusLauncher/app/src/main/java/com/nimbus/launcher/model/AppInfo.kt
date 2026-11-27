@@ -1,0 +1,24 @@
+package com.nimbus.launcher.model
+
+import android.content.ComponentName
+import android.content.pm.LauncherActivityInfo
+import android.os.UserHandle
+
+class AppInfo(
+    val key: String,
+    val component: ComponentName,
+    val user: UserHandle,
+    val userSerial: Long,
+    val label: String,
+    val firstInstall: Long,
+    val lastUpdate: Long,
+    val category: Int,
+    val isSystem: Boolean,
+    val info: LauncherActivityInfo
+) {
+    val pkg: String get() = component.packageName
+    val isWork: Boolean get() = userSerial != 0L
+    /** Lower-cased label for fast search. */
+    val searchLabel: String = label.lowercase()
+    var libraryCategory: String = ""
+}

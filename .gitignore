@@ -1,0 +1,18 @@
+# Build output
+**/build/
+**/.gradle/
+**/.kotlin/
+.idea/
+*.iml
+captures/
+local.properties
+
+# Release files are published on GitHub Releases, not in git
+*.apk
+*.aab
+
+# Signing secrets: never commit
+*.jks
+*.keystore
+keystore/
+keystore.properties

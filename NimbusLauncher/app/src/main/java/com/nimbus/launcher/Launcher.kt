@@ -1,0 +1,1531 @@
+package com.nimbus.launcher
+
+import android.app.Activity
+import android.app.ActivityOptions
+import android.app.WallpaperColors
+import android.app.WallpaperManager
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.content.SharedPreferences
+import android.content.pm.LauncherApps
+import android.content.pm.ShortcutInfo
+import android.graphics.Color
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.drawable.ColorDrawable
+import android.os.Build
+import android.os.Bundle
+import android.provider.AlarmClock
+import android.util.DisplayMetrics
+import android.view.Choreographer
+import android.view.Gravity
+import android.view.View
+import android.view.WindowInsets
+import android.view.WindowInsetsController
+import android.view.WindowManager
+import android.widget.FrameLayout
+import com.nimbus.launcher.icons.IconConfig
+import com.nimbus.launcher.model.AppInfo
+import com.nimbus.launcher.model.AppItem
+import com.nimbus.launcher.model.BadgeStore
+import com.nimbus.launcher.model.FolderItem
+import com.nimbus.launcher.model.Ids
+import com.nimbus.launcher.model.Item
+import com.nimbus.launcher.model.LauncherModel
+import com.nimbus.launcher.model.ShortcutItem
+import com.nimbus.launcher.model.WidgetItem
+import com.nimbus.launcher.model.Widgets
+import com.nimbus.launcher.optimizer.OptimizerActivity
+import com.nimbus.launcher.settings.SettingsActivity
+import com.nimbus.launcher.ui.BlurController
+import com.nimbus.launcher.ui.CellLayout
+import com.nimbus.launcher.ui.DeviceProfile
+import com.nimbus.launcher.ui.DockView
+import com.nimbus.launcher.ui.DragController
+import com.nimbus.launcher.ui.DragLayer
+import com.nimbus.launcher.ui.Glass
+import com.nimbus.launcher.ui.GlassButton
+import com.nimbus.launcher.ui.IconHost
+import com.nimbus.launcher.ui.IconView
+import com.nimbus.launcher.ui.PageIndicator
+import com.nimbus.launcher.ui.WallpaperView
+import com.nimbus.launcher.ui.WidgetContainer
+import com.nimbus.launcher.ui.Workspace
+import com.nimbus.launcher.ui.overlay.ContextMenuOverlay
+import com.nimbus.launcher.ui.overlay.ControlCenterOverlay
+import com.nimbus.launcher.ui.overlay.FolderOverlay
+import com.nimbus.launcher.ui.overlay.IosAlert
+import com.nimbus.launcher.ui.overlay.MenuEntry
+import com.nimbus.launcher.ui.overlay.OverlayManager
+import com.nimbus.launcher.ui.overlay.SpotlightOverlay
+import com.nimbus.launcher.ui.overlay.WidgetPickerOverlay
+import com.nimbus.launcher.ui.pages.AppLibraryView
+import com.nimbus.launcher.ui.pages.TodayView
+import com.nimbus.launcher.ui.widgets.WidgetRegistry
+import com.nimbus.launcher.util.Anim
+import com.nimbus.launcher.util.Exec
+import com.nimbus.launcher.util.Glyph
+import com.nimbus.launcher.util.MATCH
+import com.nimbus.launcher.util.Palette
+import com.nimbus.launcher.util.Prefs
+import com.nimbus.launcher.util.SysActions
+import com.nimbus.launcher.util.SystemInfo
+import com.nimbus.launcher.util.clamp01
+import com.nimbus.launcher.util.dp
+import com.nimbus.launcher.util.safeStart
+import com.nimbus.launcher.util.toast
+import com.nimbus.launcher.util.windowRect
+import kotlin.math.ceil
+import kotlin.math.max
+
+class Launcher : Activity(), IconHost, LauncherModel.Listener {
+    lateinit var app: NimbusApp
+        private set
+    val prefs: Prefs get() = app.prefs
+    val model: LauncherModel get() = app.model
+    lateinit var profile: DeviceProfile
+        private set
+    var ghostId = -1L
+    override var editMode = false
+        private set
+
+    lateinit var root: DragLayer
+        private set
+    private lateinit var wallView: WallpaperView
+    private lateinit var wallBlurView: WallpaperView
+    lateinit var home: FrameLayout
+        private set
+    lateinit var workspace: Workspace
+        private set
+    lateinit var dock: DockView
+        private set
+    private lateinit var indicator: PageIndicator
+    private lateinit var editBar: FrameLayout
+    private lateinit var overlayLayer: FrameLayout
+    lateinit var blur: BlurController
+        private set
+    lateinit var overlays: OverlayManager
+        private set
+    lateinit var drag: DragController
+        private set
+    val pageViews = ArrayList<CellLayout>()
+    private var today: TodayView? = null
+    private var library: AppLibraryView? = null
+    lateinit var widgetHost: AppWidgetHost
+        private set
+    lateinit var widgetManager: AppWidgetManager
+        private set
+
+    var insetTop = 0
+        private set
+    var insetBottom = 0
+        private set
+    var imeInset = 0
+        private set
+
+    private var pullSpot: SpotlightOverlay? = null
+    private var pullAction = "none"
+    private var stopped = true
+    private var bound = false
+    private var initialPageSet = false
+    private var pendingWidget: AppWidgetProviderInfo? = null
+    private var pendingWidgetId = -1
+    private val dirtyPrefs = HashSet<String>()
+    private var receiversRegistered = false
+
+    // ---------------------------------------------------------------- lifecycle
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        com.nimbus.launcher.service.HomeGuard.homeAlive = true
+        super.onCreate(null)
+        app = nimbus
+        app.applyGlobals()
+        if (prefs.firstRun == 0L) prefs.firstRun = System.currentTimeMillis()
+        // v1.6.1: the Tubelight pull-down panels were removed; swipe-downs go back to realme's own shade
+        if (!prefs.sp.getBoolean("mig_shade_removed", false)) {
+            val e = prefs.sp.edit()
+            for (k in listOf(Prefs.K.G_SWIPE_DOWN, Prefs.K.G_SWIPE_DOWN_LEFT, Prefs.K.G_SWIPE_DOWN_RIGHT)) {
+                if (prefs.sp.getString(k, null) in setOf("notifcenter", "control", "spotlight")) e.remove(k)
+            }
+            e.putBoolean("mig_shade_removed", true).apply()
+        }
+        window.setDecorFitsSystemWindows(false)
+        @Suppress("DEPRECATION")
+        run {
+            window.statusBarColor = Color.TRANSPARENT
+            window.navigationBarColor = Color.TRANSPARENT
+        }
+        window.isNavigationBarContrastEnforced = false
+        window.isStatusBarContrastEnforced = false
+
+        widgetManager = AppWidgetManager.getInstance(this)
+        widgetHost = AppWidgetHost(applicationContext, WIDGET_HOST_ID)
+
+        buildViews()
+        setContentView(root)
+        profile = initialProfile()
+        applyProfileToViews()
+        applyIconConfig(reload = false)
+        applyWallpaperMode()
+        loadWallpaper()
+
+        model.addListener(this)
+        model.registerCallbacks()
+        BadgeStore.addListener(badgeListener)
+        prefs.sp.registerOnSharedPreferenceChangeListener(prefListener)
+        registerReceivers()
+        com.nimbus.launcher.util.Modes.schedule(this)
+        if (model.loaded) bindAll() else model.load { }
+        applyRefreshRate()
+    }
+
+    override fun onStart() {
+        super.onStart()
+        try { widgetHost.startListening() } catch (_: Exception) {}
+    }
+
+    override fun onResume() {
+        super.onResume()
+        processDirtyPrefs()
+        com.nimbus.launcher.util.Modes.tick(this)
+        WidgetRegistry.refreshAll()
+        today?.refresh()
+        applyRefreshRate()
+        refreshBadges()
+        invalidateDynamicIcons()
+        updateTiltSensor(true)
+        if (stopped && bound) playHomeEntrance()
+        stopped = false
+        if (bound && !prefs.onboarded) {
+            prefs.onboarded = true
+            Exec.main.postDelayed({ onboarding() }, 600)
+        }
+    }
+
+    /** iOS: when you come back Home (or unlock), the icons settle in from slightly larger. GPU layers only. */
+    private fun playHomeEntrance() {
+        if (Anim.reduceMotion || !overlays.isEmpty || editMode) return
+        val page = workspace.pageView(workspace.currentPage) ?: return
+        for (v in listOf(page, dock)) {
+            v.animate().cancel()
+            v.scaleX = 1.07f; v.scaleY = 1.07f
+            if (v === page) v.alpha = 0.35f
+            v.animate().scaleX(1f).scaleY(1f).alpha(if (v === page) 1f else v.alpha).setDuration(Anim.d(420)).setInterpolator(Anim.ease).withLayer().start()
+        }
+    }
+
+    /** Give memory back when Android asks (Home is hidden or the phone is low on RAM). */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW || level == android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL) {
+            WidgetRegistry.trimAll()
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            library?.trim()
+            if (!overlays.isEmpty) overlays.dismissAll(false)
+            blur.set(0f)
+        }
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
+            today?.let { if (workspace.currentPage != 0) it.trim() }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        stopped = true
+        exitReach(animate = false)
+        if (bound && workspace.isHomePage(workspace.currentPage)) prefs.sp.edit().putInt("last_home_page", workspace.currentPage - workspace.homeStart).apply()
+        try { widgetHost.stopListening() } catch (_: Exception) {}
+    }
+
+    override fun onDestroy() {
+        com.nimbus.launcher.service.HomeGuard.homeAlive = false
+        model.removeListener(this)
+        BadgeStore.removeListener(badgeListener)
+        prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
+        if (receiversRegistered) {
+            try { unregisterReceiver(timeReceiver); unregisterReceiver(batteryReceiver); unregisterReceiver(powerReceiver) } catch (_: Exception) {}
+        }
+        Choreographer.getInstance().removeFrameCallback(wiggleCb)
+        super.onDestroy()
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action != Intent.ACTION_MAIN || !intent.hasCategory(Intent.CATEGORY_HOME)) return
+        val wasVisible = !stopped
+        if (drag.dragging) return
+        if (wasVisible) {
+            when {
+                reachOn -> exitReach()
+                IosAlert.dismissTop(this) -> {}
+                !overlays.isEmpty -> overlays.dismissAll(true)
+                library?.onBack() == true -> {}
+                editMode -> exitEditMode()
+                workspace.currentPage != workspace.homeStart -> workspace.snapToPage(workspace.homeStart)
+            }
+        } else {
+            overlays.find<ContextMenuOverlay>()?.dismiss(false)
+            overlays.find<SpotlightOverlay>()?.dismiss(false)
+            overlays.find<ControlCenterOverlay>()?.dismiss(false)
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        if (IosAlert.dismissTop(this)) return
+        if (drag.dragging) return
+        if (reachOn) { exitReach(); return }
+        if (overlays.onBack()) return
+        if (library?.onBack() == true) return
+        if (editMode) { exitEditMode(); return }
+        if (workspace.currentPage != workspace.homeStart) workspace.snapToPage(workspace.homeStart)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) processDirtyPrefs()
+    }
+
+    // ---------------------------------------------------------------- views
+
+    private fun buildViews() {
+        root = DragLayer(this)
+        wallView = WallpaperView(this)
+        root.addView(wallView, FrameLayout.LayoutParams(MATCH, MATCH))
+        wallBlurView = WallpaperView(this).apply { alpha = 0f; visibility = View.INVISIBLE }
+        root.addView(wallBlurView, FrameLayout.LayoutParams(MATCH, MATCH))
+        home = FrameLayout(this)
+        root.addView(home, FrameLayout.LayoutParams(MATCH, MATCH))
+        workspace = Workspace(this)
+        home.addView(workspace, FrameLayout.LayoutParams(MATCH, MATCH))
+        indicator = PageIndicator(this).apply { setOnClickListener { openSpotlight() } }
+        home.addView(indicator, FrameLayout.LayoutParams(MATCH, 22.dp))
+        dock = DockView(this)
+        home.addView(dock, FrameLayout.LayoutParams(MATCH, 90.dp))
+        editBar = buildEditBar()
+        home.addView(editBar, FrameLayout.LayoutParams(MATCH, 36.dp))
+        editBar.visibility = View.GONE
+        overlayLayer = FrameLayout(this)
+        root.addView(overlayLayer, FrameLayout.LayoutParams(MATCH, MATCH))
+        blur = BlurController(home, wallBlurView)
+        overlays = OverlayManager(this, overlayLayer)
+        drag = DragController(this)
+        root.setOnApplyWindowInsetsListener { _, insets -> onInsets(insets); insets }
+    }
+
+    private fun buildEditBar(): FrameLayout {
+        val bar = FrameLayout(this)
+        bar.addView(GlassButton(this, "Widget", Glyph.PLUS).apply { setOnClickListener { openWidgetPicker() } },
+            FrameLayout.LayoutParams(112.dp, 34.dp, Gravity.START or Gravity.CENTER_VERTICAL).apply { leftMargin = 18.dp })
+        bar.addView(GlassButton(this, "Done").apply { setOnClickListener { exitEditMode() } },
+            FrameLayout.LayoutParams(82.dp, 34.dp, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = 18.dp })
+        return bar
+    }
+
+    private fun initialProfile(): DeviceProfile {
+        val wm = windowManager.currentWindowMetrics
+        val ins = wm.windowInsets
+        insetTop = ins.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+        insetBottom = ins.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+        return DeviceProfile(wm.bounds.width(), wm.bounds.height(), insetTop, insetBottom, prefs)
+    }
+
+    private fun onInsets(insets: WindowInsets) {
+        val top = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
+        val bottom = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
+        val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
+        if (ime != imeInset) { imeInset = ime; overlays.onImeInset(ime) }
+        if (top != insetTop || bottom != insetBottom) {
+            insetTop = top; insetBottom = bottom
+            recomputeProfile()
+        }
+    }
+
+    private fun recomputeProfile(force: Boolean = false) {
+        val b = windowManager.currentWindowMetrics.bounds
+        val np = DeviceProfile(b.width(), b.height(), insetTop, insetBottom, prefs)
+        if (!force && np.same(profile)) return
+        profile = np
+        applyProfileToViews()
+        applyIconConfig(reload = true)
+        if (bound) {
+            today?.rebuild()
+            library?.markDirty()
+            rebindPages(false)
+            pageViews.forEach { it.requestLayout() }
+        }
+    }
+
+    private fun applyProfileToViews() {
+        val p = profile
+        (indicator.layoutParams as FrameLayout.LayoutParams).apply { height = p.indicatorHeight; topMargin = p.indicatorTop }
+        (dock.layoutParams as FrameLayout.LayoutParams).apply { height = p.dockHeight; topMargin = p.dockTop }
+        (editBar.layoutParams as FrameLayout.LayoutParams).apply { topMargin = p.editBarTop }
+        dock.visibility = if (p.dockEnabled) View.VISIBLE else View.GONE
+        home.requestLayout()
+        Glass.winW = p.width
+        Glass.winH = p.height
+        Glass.reduceTransparency = prefs.reduceTransparency
+        Glass.solidWidgets = prefs.widgetStyle == "solid"
+        blur.reduce = prefs.reduceTransparency
+        home.pivotX = p.width / 2f
+        home.pivotY = p.height / 2f
+    }
+
+    private fun applyIconConfig(reload: Boolean) {
+        val cfg = IconConfig(prefs.iconShape, prefs.iconStyle, prefs.iconTint, prefs.iconPack)
+        val changed = app.icons.configure(profile.iconSize, cfg)
+        if (changed && reload && model.loaded) model.reloadIcons { rebindPages(false); library?.markDirty(); today?.rebuild() }
+    }
+
+    // ---------------------------------------------------------------- wallpaper
+
+    private fun applyWallpaperMode() {
+        val sys = app.wallpapers.isSystem
+        Glass.systemWallpaper = sys
+        if (sys) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            wallBlurView.setBackgroundColor(0x59000000)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(Color.BLACK))
+            wallBlurView.setBackgroundColor(0)
+        }
+    }
+
+    private fun loadWallpaper() {
+        val dark = Palette.dark
+        Exec.bg.execute {
+            app.wallpapers.load(dark)
+            Exec.main.post { applyWallpaperBitmaps() }
+        }
+    }
+
+    private fun applyWallpaperBitmaps() {
+        val w = app.wallpapers
+        wallView.bitmap = w.wallpaper
+        wallBlurView.bitmap = w.blurred
+        val lightTop: Boolean
+        if (w.isSystem) {
+            val colors: WallpaperColors? = try { WallpaperManager.getInstance(this).getWallpaperColors(WallpaperManager.FLAG_SYSTEM) } catch (e: Exception) { null }
+            val light = colors != null && (colors.colorHints and WallpaperColors.HINT_SUPPORTS_DARK_TEXT) != 0
+            Glass.setSource(null, if (light) 0.8f else 0.3f)
+            lightTop = light
+        } else {
+            Glass.setSource(w.blurred, w.luminance)
+            lightTop = w.topLuminance > 0.66f
+        }
+        window.insetsController?.setSystemBarsAppearance(
+            if (lightTop) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0,
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+        )
+        indicator.invalidate()
+        dock.invalidate()
+        Glass.invalidateAll()
+        if (bound) { today?.rebuild(); library?.markDirty() }
+    }
+
+    // ---------------------------------------------------------------- binding
+
+    override fun onModelChanged(what: Int) {
+        if (what and LauncherModel.LAYOUT != 0 || what and LauncherModel.APPS != 0) {
+            if (!bound) bindAll() else rebindPages(false)
+            library?.markDirty()
+            if (workspace.currentPage == workspace.childCount - 1) library?.onShown()
+        }
+        if (what and LauncherModel.ICONS != 0) rebindPages(false)
+        if (what and LauncherModel.SHORTCUTS != 0) rebindPages(false)
+    }
+
+    private fun bindAll() {
+        bound = true
+        rebindPages(false)
+        if (!initialPageSet) {
+            initialPageSet = true
+            workspace.post {
+                val saved = prefs.sp.getInt("last_home_page", 0)
+                workspace.setPageImmediate((workspace.homeStart + saved).coerceIn(workspace.homeStart, workspace.homeEnd))
+            }
+        }
+        cleanOrphanWidgets()
+        if (!prefs.onboarded && !stopped) {
+            prefs.onboarded = true
+            Exec.main.postDelayed({ onboarding() }, 700)
+        }
+    }
+
+    fun rebindPages(animate: Boolean) {
+        val pages = model.layout.pages
+        var structural = false
+        while (pageViews.size < pages.size) { pageViews += CellLayout(this); structural = true }
+        while (pageViews.size > pages.size) { pageViews.removeAt(pageViews.size - 1); structural = true }
+        if (prefs.todayEnabled && today == null) { today = TodayView(this); structural = true }
+        if (!prefs.todayEnabled && today != null) { today = null; structural = true }
+        if (prefs.libraryEnabled && library == null) { library = AppLibraryView(this); structural = true }
+        if (!prefs.libraryEnabled && library != null) { library = null; structural = true }
+        val expected = pageViews.size + (if (today != null) 1 else 0) + (if (library != null) 1 else 0)
+        if (structural || workspace.childCount != expected) {
+            workspace.setPages(today, pageViews, library)
+            today?.rebuild()
+            library?.markDirty()
+        }
+        pages.forEachIndexed { i, list -> pageViews[i].bind(list, animate) }
+        dock.bind(model.layout.dock, animate)
+        indicator.count = pages.size
+        workspace.post { if (workspace.width > 0) onWorkspaceScroll(workspace.scrollX.toFloat() / workspace.width) }
+    }
+
+    fun onLayoutEdited() {
+        if (bound) rebindPages(true)
+    }
+
+    fun createItemView(item: Item, container: IconView.Container): View = when (item) {
+        is WidgetItem -> WidgetContainer(this, item)
+        else -> IconView(this, this).also { it.container = container; updateItemView(it, item) }
+    }
+
+    fun updateItemView(v: View, item: Item) {
+        if (v is WidgetContainer && item is WidgetItem) { v.update(item); return }
+        if (v !is IconView) return
+        v.item = item
+        val inDock = v.container == IconView.Container.DOCK
+        val size = if (inDock) profile.dockIconSize else profile.iconSize
+        if (v.iconSize != size) v.iconSize = size
+        v.showLabel = profile.showLabels && !inDock
+        v.labelSize = profile.labelTextSize
+        v.badgeStyle = prefs.badgeStyle
+        v.editing = editMode
+        when (item) {
+            is AppItem -> {
+                v.kind = IconView.Kind.APP
+                v.appKey = item.key
+                val a = model.app(item.key)
+                v.label = a?.label ?: ""
+                v.icon = model.icon(item.key)
+                applyDynamic(v, item.key)
+                v.newDot = isNewApp(a)
+                v.badge = a?.let { BadgeStore.count(it.pkg) } ?: 0
+            }
+            is FolderItem -> {
+                v.kind = IconView.Kind.FOLDER
+                v.appKey = null
+                v.label = item.name
+                val visible = item.apps.filter { model.isVisible(it) }
+                val large = item.large && v.container == IconView.Container.PAGE
+                v.large = large
+                v.largeRect = if (large) profile.widgetInsets(2, 2, RectF()) else null
+                v.folderKeys = visible
+                v.folderIcons = visible.take(if (large) 12 else 9).map { model.icon(it) }
+                v.badge = visible.sumOf { k -> model.app(k)?.let { BadgeStore.count(it.pkg) } ?: 0 }
+            }
+            is ShortcutItem -> {
+                v.kind = IconView.Kind.SHORTCUT
+                v.label = item.label
+                v.icon = app.icons.get(item.cacheKey) ?: model.pinnedShortcut(item)?.let { app.icons.shortcutIcon(item.cacheKey, it) }
+            }
+            else -> {}
+        }
+    }
+
+    // ---------------------------------------------------------------- live Calendar / Clock icons
+
+    private val calendarPkgs: Set<String> by lazy {
+        val s = hashSetOf("com.google.android.calendar", "com.coloros.calendar", "com.android.calendar", "com.oplus.calendar", "com.samsung.android.calendar")
+        try { packageManager.resolveActivity(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR), 0)?.activityInfo?.packageName?.let { if (it != "android") s += it } } catch (_: Exception) {}
+        s
+    }
+    private val clockPkgs: Set<String> by lazy {
+        val s = hashSetOf("com.google.android.deskclock", "com.coloros.alarmclock", "com.android.deskclock", "com.oplus.alarmclock", "com.sec.android.app.clockpackage")
+        try { packageManager.resolveActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS), 0)?.activityInfo?.packageName?.let { if (it != "android") s += it } } catch (_: Exception) {}
+        s
+    }
+
+    fun applyDynamic(v: IconView, key: String) {
+        val pkg = model.app(key)?.pkg
+        v.shapeName = if (prefs.iconShape == "system") "squircle" else prefs.iconShape
+        v.dynamicDark = prefs.iconStyle != "default"
+        v.dynamic = when {
+            !prefs.dynamicIcons || pkg == null || prefs.iconPack.isNotEmpty() -> 0
+            pkg in calendarPkgs -> 1
+            pkg in clockPkgs -> 2
+            else -> 0
+        }
+    }
+
+    private fun invalidateDynamicIcons() {
+        for (v in pageViews.flatMap { it.allViews() } + dock.allViews()) if (v is IconView && v.dynamic != 0) v.invalidate()
+    }
+
+    fun viewForItem(item: Item): View? {
+        for (cl in pageViews) cl.viewFor(item.id)?.let { return it }
+        return dock.viewFor(item.id)
+    }
+
+    fun currentHomeIndex(): Int = (workspace.currentPage - workspace.homeStart).coerceIn(0, (pageViews.size - 1).coerceAtLeast(0))
+
+    private val badgeListener: () -> Unit = { refreshBadges() }
+
+    private fun refreshBadges() {
+        if (!bound) return
+        val all = pageViews.flatMap { it.allViews() } + dock.allViews()
+        for (v in all) {
+            if (v !is IconView) continue
+            val item = v.item
+            v.badge = when (item) {
+                is AppItem -> model.app(item.key)?.let { BadgeStore.count(it.pkg) } ?: 0
+                is FolderItem -> item.apps.sumOf { k -> model.app(k)?.let { BadgeStore.count(it.pkg) } ?: 0 }
+                else -> 0
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- workspace callbacks
+
+    fun onWorkspaceScroll(pos: Float) {
+        val todayF = if (workspace.hasToday) clamp01(workspace.homeStart - pos) else 0f
+        val libF = if (workspace.hasLibrary) clamp01(pos - workspace.homeEnd) else 0f
+        val f = max(todayF, libF)
+        if (todayF > 0f) today?.ensureBuilt()
+        blur.setPage(f)
+        dock.alpha = 1f - f
+        dock.translationY = f * 70f.dp
+        indicator.alpha = 1f - f
+        indicator.position = (pos - workspace.homeStart).coerceIn(0f, (pageViews.size - 1).coerceAtLeast(0).toFloat())
+        if (libF > 0f) library?.onShown()
+        // Only glass on the (at most two) pages currently on screen needs to resample the wallpaper
+        val lo = kotlin.math.floor(pos).toInt()
+        val hi = kotlin.math.ceil(pos).toInt()
+        Glass.invalidateBackdropIf { v -> pageOf(v) in lo..hi }
+    }
+
+    private fun pageOf(v: View): Int {
+        var child: View = v
+        var p = v.parent
+        while (p is View && p !== workspace) { child = p; p = p.parent }
+        return if (p === workspace) workspace.indexOfChild(child) else -1
+    }
+
+    fun onPageSelected(page: Int) {
+        if (page == 0 && workspace.hasToday) { today?.ensureBuilt(); today?.refresh() }
+        if (workspace.hasLibrary && page == workspace.childCount - 1) library?.onShown() else library?.closeList()
+    }
+
+    /** zone: 0 = middle, 1 = top-right, 2 = top-left. */
+    fun onPullDownStart(zone: Int) {
+        pullAction = when (zone) { 1 -> prefs.gSwipeDownRight; 2 -> prefs.gSwipeDownLeft; else -> prefs.gSwipeDown }
+        if (pullAction == "spotlight" && overlays.isEmpty) {
+            val s = SpotlightOverlay(this)
+            pullSpot = s
+            overlays.attach(s)
+            s.setProgress(0f)
+        }
+    }
+
+    fun onPullDownMove(dy: Float) {
+        val s = pullSpot ?: return
+        val p = clamp01(dy / 170f.dp)
+        s.setProgress(p)
+        blur.set(p)
+    }
+
+    fun onPullDownEnd(dy: Float, vy: Float) {
+        val s = pullSpot
+        pullSpot = null
+        val ok = dy > 60.dp || vy > 900f
+        if (s != null) {
+            if (ok) s.commitOpen() else overlays.dismiss(s)
+        } else if (ok) performAction(pullAction)
+    }
+
+    fun onSwipeUp() = performAction(prefs.gSwipeUp)
+    fun onSideSwipe(left: Boolean) {
+        performHapticFeedbackSafe()
+        performAction(sideAction(left))
+    }
+
+    /** The action for a Home Screen side swipe; "pkg:" values fall back to normal paging if that app isn't installed. */
+    fun sideAction(left: Boolean): String = resolveAction(if (left) prefs.gSwipeLeft else prefs.gSwipeRight)
+
+    private fun resolveAction(a: String): String {
+        if (!a.startsWith("pkg:")) return a
+        val pkg = a.removePrefix("pkg:")
+        return model.apps.firstOrNull { it.pkg == pkg && !it.isWork }?.let { "app:" + it.key } ?: "page"
+    }
+    private fun performHapticFeedbackSafe() { try { root.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK) } catch (_: Exception) {} }
+    fun onDoubleTap() { if (!editMode) performAction(prefs.gDoubleTap) }
+    fun onEmptyTap() { if (editMode) exitEditMode() }
+    fun onEmptyLongPress() = enterEditMode()
+    fun onPinchIn() = enterEditMode()
+
+    // ---------------------------------------------------------------- Reachability (realme "icon pull-down")
+
+    /** True while the Home Screen is pulled down for one-handed use. */
+    var reachOn = false
+        private set
+    private var reachCatcher: View? = null
+    private val reachMax get() = profile.height * 0.40f
+
+    fun onReachMove(dy: Float) {
+        home.animate().cancel()
+        home.translationY = (dy * 0.85f).coerceIn(0f, reachMax)
+        Glass.invalidateBackdrop()
+    }
+
+    fun onReachEnd(dy: Float, vy: Float) {
+        if (dy > 48.dp || vy > 900f) enterReach() else exitReach()
+    }
+
+    fun enterReach() {
+        reachOn = true
+        animateHomeY(reachMax)
+        val c = reachCatcher ?: View(this).also { v ->
+            v.setOnClickListener { exitReach() }
+            root.addView(v, root.indexOfChild(overlayLayer), FrameLayout.LayoutParams(MATCH, 0))
+            reachCatcher = v
+        }
+        c.layoutParams = (c.layoutParams as FrameLayout.LayoutParams).apply { height = reachMax.toInt() }
+        c.visibility = View.VISIBLE
+        root.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+    }
+
+    fun exitReach(animate: Boolean = true) {
+        reachCatcher?.visibility = View.GONE
+        if (!reachOn && home.translationY == 0f) return
+        reachOn = false
+        if (animate) animateHomeY(0f) else { home.animate().cancel(); home.translationY = 0f; Glass.invalidateBackdrop() }
+    }
+
+    private fun animateHomeY(to: Float) {
+        home.animate().cancel()
+        home.animate().translationY(to).setDuration(Anim.d(320)).setInterpolator(Anim.ease)
+            .setUpdateListener { Glass.invalidateBackdrop() }.start()
+    }
+
+    /** iOS: a blue dot marks apps installed since Tubelight was set up, until they are opened. */
+    fun isNewApp(a: AppInfo?): Boolean {
+        if (a == null || !prefs.newDot) return false
+        val first = prefs.firstRun
+        return first > 0 && a.firstInstall > first && model.stats.lastLaunch(a.key) < a.firstInstall &&
+            System.currentTimeMillis() - a.firstInstall < 14L * 86_400_000L
+    }
+
+    // ---------------------------------------------------------------- perspective (tilt parallax) wallpaper
+
+    private var sensorOn = false
+    private var baseX = Float.NaN
+    private var baseY = Float.NaN
+    private val tiltListener = object : android.hardware.SensorEventListener {
+        override fun onSensorChanged(e: android.hardware.SensorEvent) {
+            val gx = e.values[0]; val gy = e.values[1]
+            if (baseX.isNaN()) { baseX = gx; baseY = gy }
+            baseX += (gx - baseX) * 0.01f; baseY += (gy - baseY) * 0.01f
+            wallView.setParallax(((gx - baseX) / 3.5f).coerceIn(-1f, 1f), ((gy - baseY) / 3.5f).coerceIn(-1f, 1f))
+        }
+        override fun onAccuracyChanged(s: android.hardware.Sensor?, a: Int) {}
+    }
+
+    private fun updateTiltSensor(on: Boolean) {
+        val sm = getSystemService(android.hardware.SensorManager::class.java) ?: return
+        val want = on && prefs.perspective && !app.wallpapers.isSystem
+        if (want == sensorOn) return
+        sensorOn = want
+        if (want) {
+            val s = sm.getDefaultSensor(android.hardware.Sensor.TYPE_GRAVITY) ?: sm.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER) ?: return
+            baseX = Float.NaN
+            sm.registerListener(tiltListener, s, android.hardware.SensorManager.SENSOR_DELAY_GAME)
+        } else {
+            sm.unregisterListener(tiltListener)
+            wallView.setParallax(0f, 0f)
+        }
+    }
+
+    override fun onPause() {
+        super.onPause()
+        updateTiltSensor(false)
+    }
+
+    fun performAction(action: String) {
+        exitReach()
+        val a = resolveAction(action)
+        if (a == "page") return
+        if (a.startsWith("app:")) {
+            val info = model.app(a.removePrefix("app:"))
+            if (info != null) launchApp(info, null) else toast("That app isn't installed any more")
+            return
+        }
+        when (a) {
+            "spotlight" -> openSpotlight()
+            "control" -> openControlCenter()
+            "notifcenter" -> openNotificationCenter()
+            "notifications" -> if (!SysActions.expandNotifications(this)) promptGestureService()
+            "quicksettings" -> if (!SysActions.expandQuickSettings(this)) promptGestureService()
+            "library" -> if (workspace.hasLibrary) workspace.snapToPage(workspace.childCount - 1) else openSpotlight()
+            "today" -> if (workspace.hasToday) workspace.snapToPage(0)
+            "lock" -> lockWithAnimation()
+            "recents" -> if (!SysActions.recents()) promptGestureService()
+            "settings" -> openSettings()
+            "care" -> openDeviceCare()
+            "edit" -> enterEditMode()
+            "pie" -> overlays.show(com.nimbus.launcher.ui.overlay.PieMenuOverlay(this))
+        }
+    }
+
+    fun promptGestureService() {
+        if (!BuildConfig.GESTURES) {
+            IosAlert.show(
+                this, "Needs Tubelight Full",
+                "Lock screen, Recents, Screenshot, notification badges and Now Playing need permissions that Google Play Protect blocks in apps installed from WhatsApp or Files.\n\nInstall Tubelight Full from a PC over USB (adb install -r NimbusLauncher-Full.apk). Your Home Screen is kept.",
+                listOf(IosAlert.Button("OK", IosAlert.CANCEL), IosAlert.Button("Change Gesture") { openSettings("gestures") })
+            )
+            return
+        }
+        IosAlert.show(
+            this, "Turn on Tubelight Gestures",
+            "To lock the screen with a double-tap, open notifications or take screenshots, Android requires Tubelight' accessibility service. It only performs these actions and never reads your screen.",
+            listOf(IosAlert.Button("Not Now", IosAlert.CANCEL), IosAlert.Button("Open Settings") { SysActions.openAccessibilitySettings(this) })
+        )
+    }
+
+    // ---------------------------------------------------------------- open things
+
+    fun openSpotlight() {
+        exitReach()
+        if (overlays.find<SpotlightOverlay>() != null) return
+        if (editMode) exitEditMode()
+        overlays.show(SpotlightOverlay(this))
+    }
+
+    fun openControlCenter() {
+        if (overlays.find<ControlCenterOverlay>() != null) return
+        overlays.show(ControlCenterOverlay(this))
+    }
+
+    fun openWidgetPicker() = overlays.show(WidgetPickerOverlay(this))
+
+    fun openNotificationCenter() {
+        exitReach()
+        if (overlays.find<com.nimbus.launcher.ui.overlay.NotificationCenterOverlay>() != null) return
+        if (editMode) exitEditMode()
+        overlays.show(com.nimbus.launcher.ui.overlay.NotificationCenterOverlay(this))
+    }
+
+    fun openSettings(page: String? = null) {
+        safeStart(Intent(this, SettingsActivity::class.java).apply { if (page != null) putExtra("page", page) })
+    }
+
+    fun openDeviceCare() { safeStart(Intent(this, OptimizerActivity::class.java)) }
+
+    fun openClockApp() {
+        if (!safeStart(Intent(AlarmClock.ACTION_SHOW_ALARMS))) toast("No clock app found")
+    }
+
+    fun openCalendarApp() {
+        if (!safeStart(Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR))) toast("No calendar app found")
+    }
+
+    fun editNote() {
+        IosAlert.show(this, "Notes", null, listOf(
+            IosAlert.Button("Cancel", IosAlert.CANCEL),
+            IosAlert.Button("Save") { text -> prefs.notesText = text?.trim().orEmpty(); WidgetRegistry.refreshAll() }
+        ), input = prefs.notesText, inputHint = "Write something…", multiline = true)
+    }
+
+    fun askWeatherCity() {
+        IosAlert.show(this, "Weather", "Type your city (for example Hyderabad), or use your location. Weather data comes from Open-Meteo; only the city's coordinates are sent.", listOf(
+            IosAlert.Button("Use My Location") { useMyLocation() },
+            IosAlert.Button("Cancel", IosAlert.CANCEL),
+            IosAlert.Button("Save") { text ->
+                val name = text?.trim().orEmpty()
+                if (name.isEmpty()) return@Button
+                toast("Finding $name…")
+                com.nimbus.launcher.ui.widgets.WeatherStore.setCity(prefs, name) { ok ->
+                    toast(if (ok) "Weather set to ${prefs.weatherCity}" else "Couldn't find “$name”. Check the spelling or your internet.")
+                    WidgetRegistry.refreshAll()
+                }
+            }
+        ), input = prefs.weatherCity, inputHint = "City")
+    }
+
+    private val weatherApps = listOf("com.coloros.weather2", "com.oplus.weather", "com.oneplus.weather", "com.miui.weather2", "com.sec.android.daemonapp")
+    fun hasWeatherApp() = weatherApps.any { packageManager.getLaunchIntentForPackage(it) != null }
+
+    /** Asks for approximate location (once) and sets the Weather widget to where you are. */
+    fun useMyLocation() {
+        if (checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.ACCESS_COARSE_LOCATION), 42)
+            return
+        }
+        val lm = getSystemService(android.location.LocationManager::class.java)
+        fun use(l: android.location.Location) {
+            toast("Finding your city…")
+            com.nimbus.launcher.ui.widgets.WeatherStore.setLocation(this, prefs, l.latitude, l.longitude) { toast("Weather set to ${prefs.weatherCity}"); WidgetRegistry.refreshAll() }
+        }
+        val last = listOf(android.location.LocationManager.FUSED_PROVIDER, android.location.LocationManager.NETWORK_PROVIDER, android.location.LocationManager.PASSIVE_PROVIDER)
+            .mapNotNull { try { lm.getLastKnownLocation(it) } catch (e: Exception) { null } }.maxByOrNull { it.time }
+        if (last != null) { use(last); return }
+        try {
+            lm.getCurrentLocation(android.location.LocationManager.NETWORK_PROVIDER, null, mainExecutor) { l -> if (l != null) use(l) else toast("Turn on Location, then try again") }
+        } catch (e: Exception) { toast("Turn on Location, then try again") }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        val ok = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (requestCode == 42 && ok) useMyLocation()
+        if (requestCode == 43 && ok) overlays.find<com.nimbus.launcher.ui.overlay.SpotlightOverlay>()?.requery()
+        if (requestCode == 44 && ok) WidgetRegistry.refreshAll()
+    }
+
+    /** Opens the phone's own Weather app (realme Weather), or a web forecast when there is none. */
+    fun openWeather() {
+        for (p in weatherApps) packageManager.getLaunchIntentForPackage(p)?.let { if (safeStart(it)) return }
+        val q = android.net.Uri.encode("weather ${prefs.weatherCity}")
+        safeStart(Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.google.com/search?q=$q")))
+    }
+
+    fun openCategory(title: String, keys: List<String>, from: RectF) {
+        overlays.show(FolderOverlay(this, null, title, keys, from))
+    }
+
+    private fun openFolder(v: IconView) {
+        val f = v.item as? FolderItem ?: return
+        val win = v.windowRect()
+        val ir = v.iconRect()
+        val rect = RectF(win.left + ir.left, win.top + ir.top, win.left + ir.right, win.top + ir.bottom)
+        overlays.show(FolderOverlay(this, f, f.name, f.apps.filter { model.isVisible(it) }, rect))
+    }
+
+    fun launchApp(a: AppInfo, v: View?) {
+        if (a.key in prefs.mindfulApps && !com.nimbus.launcher.ui.overlay.MindfulOverlay.inGrace(a.key)) {
+            overlays.show(com.nimbus.launcher.ui.overlay.MindfulOverlay(this, a) { launchApp(a, null) })
+            return
+        }
+        if (a.key in prefs.lockedApps) { authenticate(a.label) { launchAppNow(a, v) }; return }
+        launchAppNow(a, v)
+    }
+
+    /** App Lock: fingerprint (or PIN) via the system BiometricPrompt before opening a locked app. */
+    fun authenticate(title: String, onOk: () -> Unit) {
+        try {
+            val b = android.hardware.biometrics.BiometricPrompt.Builder(this)
+                .setTitle("Unlock $title")
+                .setSubtitle("Tubelight App Lock")
+            if (Build.VERSION.SDK_INT >= 30) {
+                b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            }
+            val bm = getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+            val can = bm?.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            if (can != null && can != android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) {
+                toast("Set up a fingerprint or screen lock first (Settings › Password & security)")
+                return
+            }
+            b.build().authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { onOk() }
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                    if (errorCode != android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
+                        errorCode != android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_CANCELED) toast(errString ?: "Authentication failed")
+                }
+            })
+        } catch (e: Exception) {
+            toast("Set a screen lock first to use App Lock")
+        }
+    }
+
+    private fun launchAppNow(a: AppInfo, v: View?) {
+        val la = getSystemService(LauncherApps::class.java)
+        var bounds: Rect? = null
+        var opts: Bundle? = null
+        if (v != null && v.isAttachedToWindow) {
+            val r = if (v is IconView) v.iconRect() else RectF(0f, 0f, v.width.toFloat(), v.height.toFloat())
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            bounds = Rect((loc[0] + r.left).toInt(), (loc[1] + r.top).toInt(), (loc[0] + r.right).toInt(), (loc[1] + r.bottom).toInt())
+            opts = when (prefs.openAnim) {
+                "reveal" -> ActivityOptions.makeClipRevealAnimation(v, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()).toBundle()
+                "system" -> null
+                else -> ActivityOptions.makeScaleUpAnimation(v, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()).toBundle()
+            }
+        }
+        val wasNew = isNewApp(a)
+        try {
+            la.startMainActivity(a.component, a.user, bounds, opts)
+            model.stats.record(a.key)
+            if (wasNew) { (v as? IconView)?.newDot = false; Exec.main.postDelayed({ if (bound) rebindPages(false) }, 800) }
+        } catch (e: Exception) {
+            toast("Unable to open ${a.label}")
+        }
+    }
+
+    private fun launchShortcut(item: ShortcutItem) {
+        try {
+            getSystemService(LauncherApps::class.java).startShortcut(item.pkg, item.shortcutId, null, null, model.userFor(item.userSerial))
+        } catch (e: Exception) {
+            toast("Shortcut unavailable")
+        }
+    }
+
+    private fun startShortcut(si: ShortcutInfo) {
+        try { getSystemService(LauncherApps::class.java).startShortcut(si, null, null) } catch (e: Exception) { toast("Shortcut unavailable") }
+    }
+
+    // ---------------------------------------------------------------- IconHost
+
+    override fun onIconClick(v: IconView) {
+        when (v.kind) {
+            IconView.Kind.APP -> { val a = v.appKey?.let { model.app(it) } ?: return; launchApp(a, v) }
+            IconView.Kind.FOLDER -> {
+                val f = v.item as? FolderItem
+                val key = v.tappedKey
+                if (f != null && f.large && key != null) model.app(key)?.let { launchApp(it, v) } ?: openFolder(v)
+                else openFolder(v)
+            }
+            IconView.Kind.SHORTCUT -> (v.item as? ShortcutItem)?.let { launchShortcut(it) }
+        }
+    }
+
+    override fun canDrag(v: IconView): Boolean = !prefs.lockLayout && when (v.container) {
+        IconView.Container.PAGE, IconView.Container.DOCK -> v.item != null
+        IconView.Container.FOLDER -> v.folderRef != null
+        else -> false
+    }
+
+    override fun onIconDragStart(v: IconView, rawX: Float, rawY: Float) {
+        if (!canDrag(v)) return
+        overlays.find<ContextMenuOverlay>()?.dismiss(false)
+        if (!editMode) enterEditMode()
+        if (!editMode) return
+        if (v.container == IconView.Container.FOLDER) {
+            val f = v.folderRef ?: return
+            val k = v.appKey ?: return
+            drag.startFromFolder(f, k, v, rawX, rawY)
+            overlays.find<FolderOverlay>()?.dismiss(false)
+        } else {
+            val item = v.item ?: return
+            drag.start(item, v, rawX, rawY)
+        }
+    }
+
+    override fun onRemoveClick(v: IconView) { v.item?.let { confirmRemove(it) } }
+
+    override fun onIconLongPress(v: IconView) {
+        if (editMode) return
+        val win = v.windowRect()
+        val ir = v.iconRect()
+        val anchor = RectF(win.left + ir.left, win.top + ir.top, win.left + ir.right, win.top + ir.bottom)
+        val entries = ArrayList<MenuEntry>()
+        when (v.kind) {
+            IconView.Kind.APP -> {
+                val a = v.appKey?.let { model.app(it) } ?: return
+                appMenuEntries(a, v.container, v, entries)
+            }
+            IconView.Kind.FOLDER -> {
+                val f = v.item as? FolderItem ?: return
+                entries += MenuEntry("Rename", Glyph.EDIT) { renameFolder(f) }
+                if (v.container == IconView.Container.PAGE) entries += MenuEntry(if (f.large) "Make Small Folder" else "Make Large Folder", Glyph.WIDGET) {
+                    f.large = !f.large
+                    model.normalize(); model.saveLayout(); rebindPages(true)
+                }
+                entries += MenuEntry("Edit Home Screen", Glyph.GRID) { enterEditMode() }
+                entries += MenuEntry("Remove Folder", Glyph.MINUS, destructive = true) { confirmRemove(f) }
+            }
+            IconView.Kind.SHORTCUT -> {
+                val s = v.item as? ShortcutItem ?: return
+                entries += MenuEntry("Edit Home Screen", Glyph.GRID) { enterEditMode() }
+                entries += MenuEntry("Remove Bookmark", Glyph.MINUS, destructive = true) { confirmRemove(s) }
+            }
+        }
+        overlays.show(ContextMenuOverlay(this, anchor, v.iconBitmap(), entries))
+    }
+
+    fun showAppMenu(a: AppInfo, anchor: RectF, container: IconView.Container) {
+        val entries = ArrayList<MenuEntry>()
+        appMenuEntries(a, container, null, entries)
+        val bmp = model.icon(a.key)
+        overlays.show(ContextMenuOverlay(this, anchor, bmp, entries))
+    }
+
+    private fun appMenuEntries(a: AppInfo, container: IconView.Container, v: IconView?, entries: ArrayList<MenuEntry>) {
+        val shortcuts = model.shortcutsFor(a)
+        for (si in shortcuts) {
+            val icon = try { getSystemService(LauncherApps::class.java).getShortcutIconDrawable(si, DisplayMetrics.DENSITY_XHIGH) } catch (e: Exception) { null }
+            entries += MenuEntry((si.shortLabel ?: si.longLabel ?: "").toString(), Glyph.STAR, icon = icon) { startShortcut(si) }
+        }
+        if (entries.isNotEmpty()) entries.last().groupEnd = true
+        if (SysActions.usageAccessGranted(this)) {
+            val ms = try {
+                val usm = getSystemService(android.app.usage.UsageStatsManager::class.java)
+                val from = java.util.Calendar.getInstance().apply { set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0) }.timeInMillis
+                usm.queryAndAggregateUsageStats(from, System.currentTimeMillis())[a.pkg]?.totalTimeInForeground ?: 0L
+            } catch (e: Exception) { 0L }
+            if (ms >= 60_000L) {
+                val m = ms / 60_000L
+                entries += MenuEntry("Used " + (if (m >= 60) "${m / 60}h ${m % 60}m" else "${m}m") + " today", Glyph.HOURGLASS) { openDigitalWellbeing() }.also { it.groupEnd = true }
+            }
+        }
+        val onHome = container == IconView.Container.PAGE || container == IconView.Container.DOCK || container == IconView.Container.FOLDER
+        if (onHome) entries += MenuEntry("Edit Home Screen", Glyph.GRID) { enterEditMode() }
+        else if (model.layout.findApp(a.key) == null) entries += MenuEntry("Add to Home Screen", Glyph.PLUS) {
+            if (model.addToHome(a.key)) toast("Added to Home Screen")
+        }
+        entries += MenuEntry("Rename", Glyph.EDIT) { renameApp(a) }
+        entries += MenuEntry("Share App", Glyph.SHARE) {
+            val send = Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_TEXT, "${a.label}: https://play.google.com/store/apps/details?id=${a.pkg}")
+            safeStart(Intent.createChooser(send, "Share ${a.label}"))
+        }
+        entries += MenuEntry("App Info", Glyph.INFO) {
+            try { getSystemService(LauncherApps::class.java).startAppDetailsActivity(a.component, a.user, null, null) } catch (e: Exception) { SysActions.appDetails(this, a.pkg) }
+        }
+        entries += MenuEntry("Hide App", Glyph.EYE_OFF) { hideApp(a) }
+        val mindful = a.key in prefs.mindfulApps
+        entries += MenuEntry(if (mindful) "Remove Mindful Pause" else "Add Mindful Pause", Glyph.HOURGLASS) {
+            prefs.mindfulApps = if (mindful) prefs.mindfulApps - a.key else prefs.mindfulApps + a.key
+            toast(if (mindful) "${a.label} opens straight away again" else "${a.label} now opens after a short mindful pause")
+        }
+        val locked = a.key in prefs.lockedApps
+        entries += MenuEntry(if (locked) "Remove App Lock" else "Lock with Fingerprint", Glyph.FINGERPRINT) {
+            if (locked) authenticate(a.label) { prefs.lockedApps = prefs.lockedApps - a.key; toast("${a.label} unlocked") }
+            else { prefs.lockedApps = prefs.lockedApps + a.key; toast("${a.label} now needs your fingerprint") }
+        }
+        if (container == IconView.Container.FOLDER && v?.folderRef != null) {
+            entries += MenuEntry("Remove from Folder", Glyph.FOLDER) { removeFromFolder(v.folderRef!!, a.key) }
+        }
+        val item = v?.item
+        if (onHome && item != null) entries += MenuEntry("Remove App", Glyph.MINUS, destructive = true) { confirmRemove(item) }
+        else entries += MenuEntry("Delete App", Glyph.TRASH, destructive = true) { confirmDelete(a) }
+    }
+
+    fun onWidgetLongPress(w: WidgetContainer) {
+        if (editMode) return
+        val entries = ArrayList<MenuEntry>()
+        if (w.item.kind == Widgets.NOTES) entries += MenuEntry("Edit Note", Glyph.EDIT) { editNote() }
+        if (w.item.kind == Widgets.WEATHER) entries += MenuEntry("Change City", Glyph.LOCATION) { askWeatherCity() }
+        if (w.item.kind == Widgets.WEATHER) entries += MenuEntry("Open Weather App", Glyph.CLOUD_SUN) { openWeather() }
+        if (w.item.kind == Widgets.SCREENTIME && !SysActions.usageAccessGranted(this)) entries += MenuEntry("Allow Usage Access", Glyph.HOURGLASS) { SysActions.requestUsageAccess(this) }
+        if (w.item.kind == Widgets.SCREENTIME) entries += MenuEntry("Open Digital Wellbeing", Glyph.HOURGLASS) { openDigitalWellbeing() }
+        if ((w.item.kind == Widgets.CALENDAR || w.item.kind == Widgets.GLANCE) && checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED)
+            entries += MenuEntry("Show My Events", Glyph.CALENDAR) { requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 44) }
+        val sizes = Widgets.sizes(w.item.kind).filter { it.first <= profile.cols && it.second <= profile.rows }
+        if (sizes.size > 1 && !prefs.lockLayout) entries += MenuEntry("Resize Widget", Glyph.WIDGET) { chooseWidgetSize(w.item, sizes) }
+        entries += MenuEntry("Edit Home Screen", Glyph.GRID) { enterEditMode() }
+        entries += MenuEntry("Remove Widget", Glyph.MINUS, destructive = true) { confirmRemove(w.item) }
+        overlays.show(ContextMenuOverlay(this, w.contentRectInWindow(), w.snapshot(), entries))
+    }
+
+    fun canDragWidget() = !prefs.lockLayout
+
+    /** Google's Digital Wellbeing (or realme's), else Device Care. */
+    fun openDigitalWellbeing() {
+        val tries = listOf(
+            Intent().setClassName("com.google.android.apps.wellbeing", "com.google.android.apps.wellbeing.settings.TopLevelSettingsActivity"),
+            Intent("android.settings.DIGITAL_WELLBEING"),
+            packageManager.getLaunchIntentForPackage("com.realme.wellbeing"),
+            packageManager.getLaunchIntentForPackage("com.google.android.apps.wellbeing")
+        )
+        for (i in tries) if (i != null && safeStart(i)) return
+        openDeviceCare()
+    }
+
+    private val REQ_VOICE = 77
+
+    /** Speak to search; "open WhatsApp" (or "WhatsApp kholo") opens the app straight away. */
+    fun startVoiceSearch() {
+        val i = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Say an app, like “open WhatsApp”")
+            .putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+        try { startActivityForResult(i, REQ_VOICE) } catch (e: Exception) { toast("Voice input isn't available on this phone") }
+    }
+
+    private fun onVoice(text: String?) {
+        val t = text?.trim().orEmpty()
+        if (t.isEmpty()) return
+        val m = Regex("^(?:open|launch|start|show)\\s+(.+)$", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)
+            ?: Regex("^(.+?)\\s+(?:kholo|open karo|chalao|open)$", RegexOption.IGNORE_CASE).find(t)?.groupValues?.get(1)
+        val app = m?.let { com.nimbus.launcher.ui.overlay.SearchEngine.searchApps(model.visibleApps, it, 1).firstOrNull() }
+        val sp = overlays.find<com.nimbus.launcher.ui.overlay.SpotlightOverlay>()
+        if (app != null) { sp?.dismiss(false); launchApp(app, null) }
+        else if (sp != null) sp.setQuery(t) else { openSpotlight(); overlays.find<com.nimbus.launcher.ui.overlay.SpotlightOverlay>()?.setQuery(t) }
+    }
+
+    /** Old-TV style screen-off: the Home Screen folds into a bright line, then a dot, then the screen locks. */
+    private fun lockWithAnimation() {
+        if (!SysActions.gestureServiceEnabled(this)) { promptGestureService(); return }
+        if (Anim.reduceMotion || !prefs.screenOffAnim) { if (!SysActions.lockScreen()) promptGestureService(); return }
+        val v = com.nimbus.launcher.ui.ScreenOffView(this)
+        root.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+        v.play {
+            if (!SysActions.lockScreen()) promptGestureService()
+            root.postDelayed({ root.removeView(v) }, 450)
+        }
+    }
+
+
+    /** Mini 2x1, Slim 4x1, Small 2x2, Medium 4x2, Large 4x4: whatever this widget supports. */
+    private fun chooseWidgetSize(item: WidgetItem, sizes: List<Pair<Int, Int>>) {
+        val buttons = sizes.map { (sx, sy) ->
+            val current = item.sx == sx && item.sy == sy
+            IosAlert.Button((if (current) "✓  " else "") + "${Widgets.sizeName(sx, sy)}  ·  $sx×$sy") {
+                if (!current) {
+                    item.sx = sx; item.sy = sy
+                    model.normalize(); model.saveLayout(); rebindPages(true)
+                }
+            }
+        } + IosAlert.Button("Cancel", IosAlert.CANCEL)
+        IosAlert.show(this, "Widget Size", "To move it, hold the widget and drag it anywhere, or to the screen edge for another page.", buttons)
+    }
+
+    fun onWidgetDragStart(w: WidgetContainer, rawX: Float, rawY: Float) {
+        if (prefs.lockLayout) return
+        overlays.find<ContextMenuOverlay>()?.dismiss(false)
+        if (!editMode) enterEditMode()
+        drag.start(w.item, w, rawX, rawY)
+    }
+
+    // ---------------------------------------------------------------- editing
+
+    fun enterEditMode() {
+        exitReach()
+        if (editMode) return
+        if (prefs.lockLayout) { toast("Home Screen layout is locked (Tubelight Settings › Home Screen)"); return }
+        editMode = true
+        if (!workspace.isHomePage(workspace.currentPage)) workspace.snapToPage(workspace.homeStart)
+        library?.closeList()
+        setEditingFlags(true)
+        window.insetsController?.let {
+            it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            it.hide(WindowInsets.Type.statusBars())
+        }
+        editBar.visibility = View.VISIBLE
+        editBar.alpha = 0f
+        editBar.animate().alpha(1f).setDuration(200).start()
+        pageViews.forEach { it.showEmptyHint = true }
+        startWiggle()
+    }
+
+    fun exitEditMode() {
+        if (!editMode) return
+        editMode = false
+        setEditingFlags(false)
+        window.insetsController?.show(WindowInsets.Type.statusBars())
+        editBar.animate().alpha(0f).setDuration(160).withEndAction { editBar.visibility = View.GONE }.start()
+        stopWiggle()
+        pageViews.forEach { it.showEmptyHint = false }
+        model.normalize()
+        model.saveLayout()
+        rebindPages(true)
+    }
+
+    private fun setEditingFlags(on: Boolean) {
+        for (cl in pageViews) for (v in cl.allViews()) {
+            (v as? IconView)?.editing = on
+            (v as? WidgetContainer)?.editing = on
+        }
+        for (v in dock.allViews()) (v as? IconView)?.editing = on
+    }
+
+    private var wiggleStart = 0L
+    private val wiggleCb: Choreographer.FrameCallback = object : Choreographer.FrameCallback {
+        override fun doFrame(frameTimeNanos: Long) {
+            if (!editMode) return
+            val t = (frameTimeNanos - wiggleStart) / 1_000_000_000f
+            val cur = currentHomeIndex()
+            for (i in cur - 1..cur + 1) pageViews.getOrNull(i)?.setWiggle(t, true)
+            dock.setWiggle(t, true)
+            Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+
+    private fun startWiggle() {
+        if (prefs.reduceMotion) return
+        wiggleStart = System.nanoTime()
+        Choreographer.getInstance().postFrameCallback(wiggleCb)
+    }
+
+    private fun stopWiggle() {
+        Choreographer.getInstance().removeFrameCallback(wiggleCb)
+        pageViews.forEach { it.setWiggle(0f, false) }
+        dock.setWiggle(0f, false)
+    }
+
+    fun confirmRemove(item: Item) {
+        when (item) {
+            is AppItem -> {
+                val a = model.app(item.key)
+                val name = a?.label ?: "App"
+                IosAlert.show(this, "Remove “$name”?", "Removing from Home Screen will keep the app in your App Library.", listOf(
+                    IosAlert.Button("Delete App", IosAlert.DESTRUCTIVE) { a?.let { SysActions.uninstall(this, it.pkg) } },
+                    IosAlert.Button("Remove from Home Screen") { removeItem(item) },
+                    IosAlert.Button("Cancel", IosAlert.CANCEL)
+                ))
+            }
+            is FolderItem -> IosAlert.show(this, "Remove “${item.name}”?", "The apps in this folder will stay in your App Library.", listOf(
+                IosAlert.Button("Cancel", IosAlert.CANCEL),
+                IosAlert.Button("Remove", IosAlert.DESTRUCTIVE) { removeItem(item) }
+            ))
+            is WidgetItem -> IosAlert.show(this, "Remove “${Widgets.title(item.kind)}”?", "Removing this widget will not delete any data.", listOf(
+                IosAlert.Button("Cancel", IosAlert.CANCEL),
+                IosAlert.Button("Remove", IosAlert.DESTRUCTIVE) {
+                    if (item.appWidgetId >= 0) try { widgetHost.deleteAppWidgetId(item.appWidgetId) } catch (_: Exception) {}
+                    removeItem(item)
+                }
+            ))
+            is ShortcutItem -> IosAlert.show(this, "Remove “${item.label}”?", null, listOf(
+                IosAlert.Button("Cancel", IosAlert.CANCEL),
+                IosAlert.Button("Remove", IosAlert.DESTRUCTIVE) { model.unpinShortcut(item); removeItem(item) }
+            ))
+        }
+    }
+
+    private fun confirmDelete(a: AppInfo) {
+        IosAlert.show(this, "Delete “${a.label}”?", "Deleting this app will also delete its data.", listOf(
+            IosAlert.Button("Cancel", IosAlert.CANCEL),
+            IosAlert.Button("Delete", IosAlert.DESTRUCTIVE) { SysActions.uninstall(this, a.pkg) }
+        ))
+    }
+
+    private fun removeItem(item: Item) {
+        model.layout.remove(item)
+        model.normalize()
+        model.saveLayout()
+        rebindPages(true)
+        library?.markDirty()
+    }
+
+    private fun hideApp(a: AppInfo) {
+        prefs.hiddenApps = prefs.hiddenApps + a.key
+        model.layout.findApp(a.key)?.let { model.layout.remove(it) }
+        model.layout.allItems().filterIsInstance<FolderItem>().forEach { it.apps.remove(a.key) }
+        model.normalize()
+        model.saveLayout()
+        rebindPages(true)
+        library?.markDirty()
+        overlays.find<FolderOverlay>()?.dismiss()
+        toast("${a.label} hidden. Manage in Tubelight Settings › Hidden Apps")
+    }
+
+    private fun removeFromFolder(f: FolderItem, key: String) {
+        f.apps.remove(key)
+        val page = model.layout.pageIndexOf(f).let { if (it < 0) currentHomeIndex() else it }
+        model.layout.pages.getOrNull(page)?.add(AppItem(Ids.next(), key)) ?: model.layout.pages.last().add(AppItem(Ids.next(), key))
+        model.normalize()
+        model.saveLayout()
+        overlays.find<FolderOverlay>()?.dismiss()
+        rebindPages(true)
+    }
+
+    /** Neo / Lawnchair style: give an app your own name (Home Screen, App Library and Search). */
+    private fun renameApp(a: AppInfo) {
+        val custom = prefs.appRename(a.key) != null
+        val buttons = mutableListOf(IosAlert.Button("Cancel", IosAlert.CANCEL))
+        if (custom) buttons += IosAlert.Button("Original Name") { prefs.setAppRename(a.key, null); model.reloadApps() }
+        buttons += IosAlert.Button("Save") { t ->
+            val name = t?.trim().orEmpty()
+            if (name.isNotEmpty()) { prefs.setAppRename(a.key, name); model.reloadApps(); toast("Renamed to $name") }
+        }
+        IosAlert.show(this, "Rename App", "Only changes the name in Tubelight.", buttons, input = a.label)
+    }
+
+    private fun renameFolder(f: FolderItem) {
+        IosAlert.show(this, "Rename Folder", null, listOf(
+            IosAlert.Button("Cancel", IosAlert.CANCEL),
+            IosAlert.Button("Save") { t -> if (!t.isNullOrBlank()) { f.name = t.trim(); model.saveLayout(); rebindPages(false) } }
+        ), input = f.name)
+    }
+
+    // ---------------------------------------------------------------- widgets
+
+    fun widgetInfo(id: Int): AppWidgetProviderInfo? = try { widgetManager.getAppWidgetInfo(id) } catch (e: Exception) { null }
+
+    fun spansFor(info: AppWidgetProviderInfo): Pair<Int, Int> {
+        val p = profile
+        val sx = if (info.targetCellWidth > 0) info.targetCellWidth else ceil((info.minWidth + 4.dp) / p.cellW.toFloat()).toInt()
+        val sy = if (info.targetCellHeight > 0) info.targetCellHeight else ceil((info.minHeight + 4.dp) / p.cellH.toFloat()).toInt()
+        return sx.coerceIn(1, p.cols) to sy.coerceIn(1, p.rows)
+    }
+
+    fun addBuiltinWidget(kind: String, sx: Int, sy: Int) {
+        val page = currentHomeIndex()
+        model.layout.pages[page].add(0, WidgetItem(Ids.next(), kind, sx.coerceAtMost(profile.cols), sy.coerceAtMost(profile.rows)))
+        model.normalize()
+        model.saveLayout()
+        rebindPages(true)
+    }
+
+    fun startAddAndroidWidget(info: AppWidgetProviderInfo) {
+        val id = widgetHost.allocateAppWidgetId()
+        pendingWidget = info
+        pendingWidgetId = id
+        val ok = try { widgetManager.bindAppWidgetIdIfAllowed(id, info.profile, info.provider, null) } catch (e: Exception) { false }
+        if (ok) configureOrAdd()
+        else {
+            val i = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, id)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, info.provider)
+                .putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER_PROFILE, info.profile)
+            try { startActivityForResult(i, REQ_BIND_WIDGET) } catch (e: Exception) { cancelPendingWidget(); toast("This widget can't be added") }
+        }
+    }
+
+    private fun configureOrAdd() {
+        val info = pendingWidget ?: return
+        val needsConfig = info.configure != null &&
+            (info.widgetFeatures and AppWidgetProviderInfo.WIDGET_FEATURE_CONFIGURATION_OPTIONAL) == 0
+        if (needsConfig) {
+            try { widgetHost.startAppWidgetConfigureActivityForResult(this, pendingWidgetId, 0, REQ_CONFIG_WIDGET, null); return } catch (_: Exception) {}
+        }
+        addPendingWidget()
+    }
+
+    private fun addPendingWidget() {
+        val info = pendingWidget ?: return
+        val (sx, sy) = spansFor(info)
+        model.layout.pages[currentHomeIndex()].add(0, WidgetItem(Ids.next(), Widgets.ANDROID, sx, sy, pendingWidgetId))
+        pendingWidget = null
+        pendingWidgetId = -1
+        model.normalize()
+        model.saveLayout()
+        rebindPages(true)
+    }
+
+    private fun cancelPendingWidget() {
+        if (pendingWidgetId >= 0) try { widgetHost.deleteAppWidgetId(pendingWidgetId) } catch (_: Exception) {}
+        pendingWidget = null
+        pendingWidgetId = -1
+    }
+
+    private fun cleanOrphanWidgets() {
+        try {
+            val used = model.layout.widgetIds().toSet()
+            for (id in widgetHost.appWidgetIds) if (id !in used && id != pendingWidgetId) widgetHost.deleteAppWidgetId(id)
+        } catch (_: Exception) {}
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        when (requestCode) {
+            REQ_BIND_WIDGET -> if (resultCode == RESULT_OK) configureOrAdd() else cancelPendingWidget()
+            REQ_CONFIG_WIDGET -> if (resultCode == RESULT_OK) addPendingWidget() else cancelPendingWidget()
+            REQ_VOICE -> if (resultCode == RESULT_OK) onVoice(data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull())
+        }
+    }
+
+    // ---------------------------------------------------------------- settings & system
+
+    private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == null) return@OnSharedPreferenceChangeListener
+        dirtyPrefs += key
+        if (!stopped && hasWindowFocus()) processDirtyPrefs()
+    }
+
+    private fun processDirtyPrefs() {
+        if (dirtyPrefs.isEmpty() || !bound) return
+        val keys = HashSet(dirtyPrefs)
+        dirtyPrefs.clear()
+        val K = Prefs.K
+        if (K.THEME in keys || K.ACCENT in keys) { app.applyGlobals(); recreate(); return }
+        app.applyGlobals()
+        if (keys.any { it in setOf(K.GRID_COLS, K.GRID_ROWS, K.SHOW_LABELS, K.LABEL_SIZE, K.DOCK_ENABLED, K.DOCK_COUNT, K.ICON_SCALE) }) {
+            model.normalize(); model.saveLayout(); recomputeProfile(force = true)
+        }
+        if (keys.any { it in setOf(K.ICON_SHAPE, K.ICON_STYLE, K.ICON_TINT, K.ICON_PACK) }) applyIconConfig(reload = true)
+        if (keys.any { it in setOf(K.WALLPAPER_MODE, K.WALLPAPER_INDEX, K.WALLPAPER_DIM, K.GLASS_BLUR, K.WALLPAPER_VERSION) }) {
+            applyWallpaperMode(); loadWallpaper()
+        }
+        if (K.REDUCE_TRANSPARENCY in keys || K.WIDGET_STYLE in keys) { applyProfileToViews(); Glass.invalidateAll(); WidgetRegistry.refreshAll() }
+        if (keys.any { it in setOf(K.TODAY_ENABLED, K.LIBRARY_ENABLED, K.HIDDEN_APPS, K.BADGE_STYLE, K.LAYOUT_VERSION) }) {
+            if (K.HIDDEN_APPS in keys) model.normalize()
+            rebindPages(false)
+            library?.markDirty()
+        }
+        if (K.TODAY_CARDS in keys) today?.rebuild()
+        if (K.HIGH_REFRESH in keys) applyRefreshRate()
+        if (K.DYNAMIC_ICONS in keys || K.PAGE_EFFECT in keys || K.NEW_DOT in keys) { workspace.resetEffects(); rebindPages(false) }
+        if (K.PERSPECTIVE in keys) { updateTiltSensor(false); updateTiltSensor(!stopped) }
+    }
+
+    private fun applyRefreshRate() {
+        val d = display ?: return
+        val lp = window.attributes
+        val target = if (prefs.highRefresh) {
+            val cur = d.mode
+            d.supportedModes.filter { it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight }
+                .maxByOrNull { it.refreshRate }?.modeId ?: 0
+        } else 0
+        if (lp.preferredDisplayModeId != target) {
+            lp.preferredDisplayModeId = target
+            window.attributes = lp
+        }
+    }
+
+    private val timeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { com.nimbus.launcher.util.Modes.tick(c); WidgetRegistry.refreshAll(); today?.refresh(); invalidateDynamicIcons() }
+    }
+    private val powerReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { if (i.action == Intent.ACTION_POWER_CONNECTED) Exec.main.postDelayed({ showChargingAnimation() }, 300) }
+    }
+
+    /** iPhone-style charging ring when you plug in while the Home Screen is open. */
+    fun showChargingAnimation() {
+        if (stopped || !prefs.chargeAnim || Anim.reduceMotion || !overlays.isEmpty || editMode || !hasWindowFocus()) return
+        val level = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.let {
+            val l = it.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1); val s = it.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100)
+            if (l >= 0 && s > 0) l * 100 / s else null
+        } ?: SystemInfo.lastBattery?.level ?: return
+        val v = com.nimbus.launcher.ui.ChargingView(this, level)
+        root.addView(v, FrameLayout.LayoutParams(MATCH, MATCH))
+        v.play { root.removeView(v) }
+    }
+
+    private val batteryReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) { SystemInfo.battery(c, i); WidgetRegistry.refreshAll() }
+    }
+
+    private fun registerReceivers() {
+        val tf = IntentFilter().apply {
+            addAction(Intent.ACTION_TIME_TICK); addAction(Intent.ACTION_TIME_CHANGED)
+            addAction(Intent.ACTION_TIMEZONE_CHANGED); addAction(Intent.ACTION_DATE_CHANGED)
+        }
+        val bf = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        if (Build.VERSION.SDK_INT >= 33) {
+            registerReceiver(timeReceiver, tf, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(batteryReceiver, bf, Context.RECEIVER_NOT_EXPORTED)
+            registerReceiver(powerReceiver, IntentFilter(Intent.ACTION_POWER_CONNECTED), Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            registerReceiver(powerReceiver, IntentFilter(Intent.ACTION_POWER_CONNECTED))
+            registerReceiver(timeReceiver, tf)
+            registerReceiver(batteryReceiver, bf)
+        }
+        receiversRegistered = true
+    }
+
+    private fun onboarding() {
+        if (isFinishing) return
+        if (!SysActions.isDefaultHome(this)) {
+            IosAlert.show(this, "Welcome to Tubelight", "Make Tubelight your Home app so the Home button, gestures and app shortcuts work everywhere.", listOf(
+                IosAlert.Button("Later", IosAlert.CANCEL),
+                IosAlert.Button("Set as Default") { SysActions.requestDefaultHome(this, REQ_DEFAULT_HOME) }
+            ))
+        } else if (BuildConfig.GESTURES && !SysActions.notificationAccessGranted(this)) {
+            IosAlert.show(this, "Notification badges", "Allow notification access to show red badges on app icons and media controls in Control Center.", listOf(
+                IosAlert.Button("Later", IosAlert.CANCEL),
+                IosAlert.Button("Allow") { SysActions.openNotificationAccess(this) }
+            ))
+        }
+    }
+
+    companion object {
+        const val WIDGET_HOST_ID = 1024
+        const val REQ_BIND_WIDGET = 11
+        const val REQ_CONFIG_WIDGET = 12
+        const val REQ_DEFAULT_HOME = 13
+    }
+}
