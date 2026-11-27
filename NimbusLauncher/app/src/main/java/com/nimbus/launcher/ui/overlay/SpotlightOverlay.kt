@@ -276,6 +276,13 @@ class SpotlightOverlay(L: Launcher) : Overlay(L) {
                 dismiss(false)
             }), big = true)
         }
+        Answers.answer(q)?.let { a ->
+            header("Answer")
+            card(listOf(Row(a.value, a.detail + " · tap to copy", GlyphDrawable(Glyph.SPARKLE, Color.WHITE, 2f), 0xFFAF52DE.toInt()) {
+                val cm = context.getSystemService(ClipboardManager::class.java)
+                cm.setPrimaryClip(ClipData.newPlainText("Answer", a.value)); context.toast("Copied ${a.value}")
+            }), big = true)
+        }
         QuickCommands.match(q)?.let { cmd ->
             header("Action")
             card(listOf(Row(cmd.title, cmd.subtitle, GlyphDrawable(cmd.glyph, Color.WHITE, 2f), cmd.color) { cmd.run(context); dismiss(false) }), big = true)
@@ -363,6 +370,20 @@ class SpotlightOverlay(L: Launcher) : Overlay(L) {
                 dismiss(false)
             }
         )
+        // Ask an AI app you have installed (the question is only sent when you tap)
+        val ai = listOf("com.anthropic.claude" to "Claude", "com.openai.chatgpt" to "ChatGPT", "com.google.android.apps.bard" to "Gemini")
+            .filter { context.packageManager.getLaunchIntentForPackage(it.first) != null }
+        if (q.length >= 3 && ai.isNotEmpty()) {
+            header("Ask AI")
+            card(ai.map { (pkg, name) ->
+                val app = L.model.apps.firstOrNull { it.pkg == pkg && !it.isWork }
+                Row("Ask $name", "“$q”", if (app == null) GlyphDrawable(Glyph.SPARKLE, Color.WHITE, 2f) else null, 0xFF5E5CE6.toInt(), appIcon = app) {
+                    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, q).setPackage(pkg)
+                    if (!context.safeStart(send)) context.packageManager.getLaunchIntentForPackage(pkg)?.let { context.safeStart(it) }
+                    dismiss(false)
+                }
+            })
+        }
         card(rows)
     }
 

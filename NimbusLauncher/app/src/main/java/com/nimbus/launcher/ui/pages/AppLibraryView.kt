@@ -71,10 +71,16 @@ class AppLibraryView(private val L: Launcher) : FrameLayout(L) {
         val p = L.profile
         val side = 18.dp
         col.setPadding(side, L.insetTop + 12.dp, side, L.insetBottom + 30.dp)
-        col.addView(GlassButton(L, "App Library", Glyph.SEARCH, Glass.Kind.PILL).apply {
+        // Search pill + Pie Menu button side by side
+        val topRow = LinearLayout(L).apply { orientation = LinearLayout.HORIZONTAL }
+        topRow.addView(GlassButton(L, "App Library", Glyph.SEARCH, Glass.Kind.PILL).apply {
             bold = false; alignStart = true; textColorOverride = Glass.contentColor2
             setOnClickListener { openList() }
-        }, LinearLayout.LayoutParams(MATCH, 42.dp).apply { bottomMargin = 18.dp })
+        }, LinearLayout.LayoutParams(0, 42.dp, 1f))
+        topRow.addView(GlassButton(L, "", Glyph.APPS, Glass.Kind.PILL).apply {
+            setOnClickListener { L.overlays.show(com.nimbus.launcher.ui.overlay.PieMenuOverlay(L)) }
+        }, LinearLayout.LayoutParams(42.dp, 42.dp).apply { leftMargin = 10.dp })
+        col.addView(topRow, LinearLayout.LayoutParams(MATCH, 42.dp).apply { bottomMargin = 18.dp })
 
         val apps = L.model.visibleApps
         val groups = LinkedHashMap<String, List<AppInfo>>()
