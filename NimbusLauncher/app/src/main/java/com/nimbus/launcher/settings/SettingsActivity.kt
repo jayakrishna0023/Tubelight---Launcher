@@ -656,6 +656,15 @@ class SettingsActivity : Activity() {
         }
         ui.row(g2, Glyph.HOURGLASS, Palette.indigo, "Usage Access", status(SysActions.usageAccessGranted(this)),
             subtitle = "Screen Time widget, app usage, Clear-all return") { SysActions.requestUsageAccess(this) }
+        if (BuildConfig.GESTURES && SysActions.gestureServiceEnabled(this)) ui.row(g2, Glyph.SHIELD, Palette.green, "Bank-Safe Mode",
+            subtitle = "Turn off Tubelight Gestures so banking apps open. Turn it back on with the row above", chevron = false) {
+            com.nimbus.launcher.service.GestureService.turnOff(); toast("Tubelight Gestures is off. Bank apps can open now"); refresh()
+        }
+        val devOn = try { android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 } catch (e: Exception) { false }
+        if (devOn) ui.row(g2, Glyph.SHIELD, Palette.red, "Developer Options Are On",
+            subtitle = "Bank apps refuse to open while this is on. Tap, then switch Developer options off at the top") {
+            safeStart(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
+        }
         ui.row(g2, Glyph.CALENDAR, Palette.orange, "Calendar", status(calendarOk()), subtitle = "Your events in At a Glance and Calendar") {
             if (!calendarOk()) requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 44)
         }

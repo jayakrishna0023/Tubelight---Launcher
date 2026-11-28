@@ -4,10 +4,19 @@ Original design inspired by iOS 26 "Liquid Glass"; no Apple assets are used. And
 
 | File | Install from | What's different |
 |---|---|---|
-| `TubelightLauncher-Full-v2.9.0.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
-| `TubelightLauncher-v2.9.0.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
+| `TubelightLauncher-Full-v2.9.1.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
+| `TubelightLauncher-v2.9.1.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
 
 **Why two files:** In India, Google Play Protect blocks apps installed from WhatsApp, a browser or a file manager if they contain a **notification listener** or **accessibility service**. v1.0 had both and v1.1 still had the notification listener, so both showed "App not installed". The standard edition contains neither. Installing from a PC over USB isn't covered by that rule, so the Full edition can include them. Both editions use the same package and key, so either one updates the other and keeps your home screen.
+
+### v2.9.1: bank-safe mode
+Bank and UPI apps (YONO SBI, iMobile, Paytm...) refuse to open while an accessibility service from outside the Play Store is on, or while Developer options are on.
+- **When you open a bank or UPI app from Tubelight** with Tubelight Gestures on, Tubelight offers "Turn Off & Open", which switches Gestures off first. If Developer options are on, it reminds you to turn them off too.
+- **Settings › Setup & Home Style:**
+  - **Bank-Safe Mode** turns Tubelight Gestures off.
+  - The Tubelight Gestures row turns it back on.
+  - **Developer Options Are On** appears when they are, and opens the page to switch them off.
+- **No tricks:** Tubelight doesn't hide from or fool banking apps' security checks. The standard APK has no accessibility service at all, so it never trips them.
 
 ### v2.9.0: Screen Time matches Digital Wellbeing, guided setup
 - **Screen Time counted exactly like Digital Wellbeing:** one app at a time, stopping the moment another app opens, the app closes, or the screen turns off or locks. Before, an app could keep counting while the screen was off, or count twice when it had several screens open.
@@ -43,7 +52,7 @@ realme's Phone Manager removed v2.6.0 as a "risk". This version removes the part
 - **No longer watches realme's launcher:** the Clear-all return now uses only Usage access, so no screen watching.
 - **Removed permissions:** changing protected system settings, closing other apps, and asking for unrestricted battery use. Device Care's cleanup and "only in the island" pop-ups degrade gracefully, and battery settings open the normal settings page.
 
-**Download:** [`releases/TubelightLauncher-Full-v2.9.0.apk`](releases/TubelightLauncher-Full-v2.9.0.apk) has everything, including the Dynamic Island. [`releases/TubelightLauncher-v2.9.0.apk`](releases/TubelightLauncher-v2.9.0.apk) is the standard edition, with no accessibility or notification access, which is the least likely to be flagged. If Phone Manager still warns, open it, tap the Tubelight entry and choose **Trust** or **Ignore**.
+**Download:** [`releases/TubelightLauncher-Full-v2.9.1.apk`](releases/TubelightLauncher-Full-v2.9.1.apk) has everything, including the Dynamic Island. [`releases/TubelightLauncher-v2.9.1.apk`](releases/TubelightLauncher-v2.9.1.apk) is the standard edition, with no accessibility or notification access, which is the least likely to be flagged. If Phone Manager still warns, open it, tap the Tubelight entry and choose **Trust** or **Ignore**.
 
 ### v2.6.0: instant answers, Ask AI, Pie Menu in the App Library
 - **Instant answers in search:** worked out on the phone, no internet needed. Tap an answer to copy it.
@@ -288,7 +297,7 @@ I pulled `OplusLauncher.apk` from your narzo 50 Pro (realme UI 5.0, Android 14) 
 
 ## Install on your phone
 
-1. Send `TubelightLauncher-v2.9.0.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
+1. Send `TubelightLauncher-v2.9.1.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
 2. Tap it and choose **Install**. If asked, allow **Install unknown apps**. If a Play Protect sheet appears, tap **More details › Install anyway**.
 3. Open **Tubelight Settings** (new grey gear icon) and tap **Set as Default Home App**.
    Or go to Settings › Apps › Default apps › **Home screen** › Tubelight Launcher.
@@ -310,7 +319,7 @@ If Android says a setting is **"Restricted"** (Android 13+ does this for sideloa
 
 On realme UI: go to Settings › About device › Version and tap **Build number** 7 times. Then go to Settings › Additional settings › Developer options and turn on **USB debugging**. Connect the phone, set USB to **File transfer**, and tap **Allow** on the phone. Then run this from this folder:
 
-`adb install -r TubelightLauncher-Full-v2.9.0.apk`
+`adb install -r TubelightLauncher-Full-v2.9.1.apk`
 
 Finally, go to Settings › Accessibility › **Tubelight Gestures** and turn it on.
 

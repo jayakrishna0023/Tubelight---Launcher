@@ -910,7 +910,24 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         overlays.show(FolderOverlay(this, f, f.name, f.apps.filter { model.isVisible(it) }, rect))
     }
 
+    private var bankPrompted = false
+
+    private fun devOptionsOn() = try { android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 } catch (e: Exception) { false }
+
     fun launchApp(a: AppInfo, v: View?) {
+        // Bank-safe: banking apps block outside accessibility services and Developer options
+        if (BuildConfig.GESTURES && !bankPrompted && com.nimbus.launcher.model.PayApps.isPayment(a.pkg, a.label) && SysActions.gestureServiceEnabled(this)) {
+            bankPrompted = true
+            val dev = if (devOptionsOn()) "\n\nAlso turn off Developer options (Settings › Additional settings › Developer options), because most bank apps refuse to open while it's on." else ""
+            IosAlert.show(this, "Opening a banking app", "Many bank and UPI apps won't open while an accessibility service from outside the Play Store is on, like Tubelight Gestures (the Dynamic Island). Turn it off while you bank? Turn it back on any time in Settings › Setup & Home Style.$dev", listOf(
+                IosAlert.Button("Open Anyway", IosAlert.CANCEL) { launchApp(a, v) },
+                IosAlert.Button("Turn Off & Open") {
+                    com.nimbus.launcher.service.GestureService.turnOff()
+                    Exec.main.postDelayed({ launchApp(a, v) }, 600)
+                }
+            ))
+            return
+        }
         if (a.key in prefs.mindfulApps && !com.nimbus.launcher.ui.overlay.MindfulOverlay.inGrace(a.key)) {
             overlays.show(com.nimbus.launcher.ui.overlay.MindfulOverlay(this, a) { launchApp(a, null) })
             return

@@ -57,5 +57,7 @@ class GestureService : AccessibilityService() {
     companion object {
         @Volatile var instance: GestureService? = null
         fun perform(action: Int): Boolean = instance?.performGlobalAction(action) ?: false
+        /** Switches Tubelight Gestures off (banking apps refuse to run while an outside accessibility service is on). */
+        fun turnOff(): Boolean = instance?.let { it.disableSelf(); true } ?: false
     }
 }
