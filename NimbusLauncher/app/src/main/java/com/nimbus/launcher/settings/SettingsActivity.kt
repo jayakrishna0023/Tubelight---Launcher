@@ -93,7 +93,7 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        if (::container.isInitialized) render(false)
+        if (::container.isInitialized && container.childCount > 0) refresh()
     }
 
     @Deprecated("Deprecated in Java")
@@ -145,7 +145,7 @@ class SettingsActivity : Activity() {
         "home" -> "Home Screen"; "dock" -> "Dock"; "icons" -> "App Icons"; "wallpaper" -> "Wallpaper"
         "appearance" -> "Appearance"; "gestures" -> "Gestures"; "today" -> "Today View"; "library" -> "App Library"
         "search" -> "Search"; "badges" -> "Notification Badges"; "hidden" -> "Hidden Apps"; "performance" -> "Performance"
-        "backup" -> "Backup & Restore"; "about" -> "About"; "effects" -> "Page Transition"; "applock" -> "App Lock"; "island" -> "Dynamic Island"; "shortcuts" -> "Shortcut Apps"; "modes" -> "Modes & Automation"; "musicapp" -> "Music App"; "payapp" -> "Payment App"; "mindful" -> "Mindful Pause"; "keepalive" -> "Keep Tubelight Running"
+        "backup" -> "Backup & Restore"; "about" -> "About"; "effects" -> "Page Transition"; "applock" -> "App Lock"; "island" -> "Dynamic Island"; "shortcuts" -> "Shortcut Apps"; "modes" -> "Modes & Automation"; "musicapp" -> "Music App"; "payapp" -> "Payment App"; "mindful" -> "Mindful Pause"; "setup" -> "Setup & Home Style"; "keepalive" -> "Keep Tubelight Running"
         else -> if (id.startsWith("gesture:")) gestureTitle(id.removePrefix("gesture:")) else "Settings"
     }
 
@@ -174,6 +174,7 @@ class SettingsActivity : Activity() {
         id == "musicapp" -> musicAppPage()
         id == "payapp" -> payAppPage()
         id == "mindful" -> mindfulPage()
+        id == "setup" -> setupPage()
         id == "keepalive" -> keepAlivePage()
         else -> rootPage()
     }
@@ -191,6 +192,11 @@ class SettingsActivity : Activity() {
         if (!isDefault) ui.row(card, Glyph.HOME, Palette.blue, "Set as Default Home App", titleColor = Palette.accent) {
             SysActions.requestDefaultHome(this, 1)
         }
+
+        val missing = setupMissing()
+        val g0 = ui.group(col)
+        ui.row(g0, Glyph.SPARKLE, Palette.purple, "Setup & Home Style", if (missing == 0) "All set" else "$missing to turn on",
+            titleColor = if (missing == 0) Palette.text else Palette.accent) { push("setup") }
 
         val g1 = ui.group(col)
         ui.row(g1, Glyph.GRID, Palette.blue, "Home Screen", "${prefs.gridCols}×${prefs.gridRows}") { push("home") }
@@ -580,6 +586,61 @@ class SettingsActivity : Activity() {
         val g = ui.group(col, "Swipe between pages")
         for ((k, n) in effects) ui.checkRow(g, n, prefs.pageEffect == k) { prefs.pageEffect = k; refresh() }
         ui.footer(col, "Effects run on the GPU, so swiping stays smooth at 90 Hz. Reduce Motion turns them off.")
+        return sv
+    }
+
+    private fun calendarOk() = checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
+
+    private fun setupMissing(): Int {
+        var n = 0
+        if (!SysActions.isDefaultHome(this)) n++
+        if (BuildConfig.GESTURES && !SysActions.gestureServiceEnabled(this)) n++
+        if (BuildConfig.GESTURES && !SysActions.notificationAccessGranted(this)) n++
+        if (!SysActions.usageAccessGranted(this)) n++
+        return n
+    }
+
+    /** One place to pick the Home Screen style and switch on everything Tubelight needs. */
+    private fun setupPage(): View {
+        val (sv, col) = ui.page()
+        val style = prefs.sp.getString("home_style", "") ?: ""
+        val g = ui.group(col, "Home style")
+        fun apply(id: String, title: String, msg: String, run: () -> Unit) {
+            IosAlert.show(this, "$title?", msg, listOf(
+                IosAlert.Button("Cancel", IosAlert.CANCEL),
+                IosAlert.Button("Apply") { run(); prefs.sp.edit().putString("home_style", id).apply(); bump(); toast("$title applied"); refresh() }
+            ))
+        }
+        ui.checkRow(g, "iPhone style", style == "ios", subtitle = "Your apps on pages with widgets and the dock") {
+            apply("ios", "iPhone style", "Your apps go back on the Home Screen pages, like an iPhone. Widgets you added are removed.") { app.model.resetLayout() }
+        }
+        ui.checkRow(g, "Nothing style", style == "nothing", subtitle = "No app icons: dot clock, Smart Stack, shortcuts, toggles, modes") {
+            apply("nothing", "Nothing style", "Two clean pages with no app icons. Every app stays in the App Library (swipe up).") { app.model.nothingHome() }
+        }
+        ui.checkRow(g, "Clean", style == "clean", subtitle = "Only widgets and the dock; apps in the App Library") {
+            apply("clean", "Clean Home Screen", "All app icons leave the Home Screen and live in the App Library. Live widgets fill the first page.") { app.model.cleanHome(BuildConfig.GESTURES) }
+        }
+        ui.footer(col, "Apps are never uninstalled. You can switch styles any time.")
+
+        val g2 = ui.group(col, "Turn on features")
+        fun status(ok: Boolean) = if (ok) "On" else "Turn on"
+        ui.row(g2, Glyph.HOME, Palette.blue, "Default Home App", status(SysActions.isDefaultHome(this)), subtitle = "Home button opens Tubelight") {
+            SysActions.requestDefaultHome(this, 1)
+        }
+        if (BuildConfig.GESTURES) {
+            ui.row(g2, Glyph.SPARKLE, Palette.graphite, "Tubelight Gestures", status(SysActions.gestureServiceEnabled(this)),
+                subtitle = "Dynamic Island, wake and lock animations, double-tap to lock") { SysActions.openAccessibilitySettings(this) }
+            ui.row(g2, Glyph.BELL, Palette.red, "Notification Access", status(SysActions.notificationAccessGranted(this)),
+                subtitle = "Island pop-ups, Notifications and Mail widgets, music, badges") { SysActions.openNotificationAccess(this) }
+        }
+        ui.row(g2, Glyph.HOURGLASS, Palette.indigo, "Usage Access", status(SysActions.usageAccessGranted(this)),
+            subtitle = "Screen Time widget, app usage, Clear-all return") { SysActions.requestUsageAccess(this) }
+        ui.row(g2, Glyph.CALENDAR, Palette.orange, "Calendar", status(calendarOk()), subtitle = "Your events in At a Glance and Calendar") {
+            if (!calendarOk()) requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 44)
+        }
+        ui.row(g2, Glyph.SUN, Palette.yellow, "Modify System Settings", status(SysActions.canWriteSettings(this)),
+            subtitle = "Rotation toggle, dimming in Sleep mode") { SysActions.requestWriteSettings(this) }
+        ui.footer(col, "realme's Phone Manager shows \"risk found\" while USB debugging (Developer options) is on. That's about USB debugging, not Tubelight. Turn USB debugging off when you're not connected to a PC and the warning goes away.")
         return sv
     }
 

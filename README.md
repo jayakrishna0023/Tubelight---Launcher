@@ -4,17 +4,24 @@ Original design inspired by iOS 26 "Liquid Glass"; no Apple assets are used. And
 
 | File | Install from | What's different |
 |---|---|---|
-| `TubelightLauncher-Full-v2.6.1.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
-| `TubelightLauncher-v2.6.1.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
+| `TubelightLauncher-Full-v2.7.0.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
+| `TubelightLauncher-v2.7.0.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
 
 **Why two files:** In India, Google Play Protect blocks apps installed from WhatsApp, a browser or a file manager if they contain a **notification listener** or **accessibility service**. v1.0 had both and v1.1 still had the notification listener, so both showed "App not installed". The standard edition contains neither. Installing from a PC over USB isn't covered by that rule, so the Full edition can include them. Both editions use the same package and key, so either one updates the other and keeps your home screen.
+
+### v2.7.0: Setup & Home Style
+- **Setup & Home Style** (top of Settings, also offered on first launch):
+  - **Pick a style:** iPhone (apps and widgets on pages), Nothing (no app icons: dot clock, Smart Stack, shortcuts, toggles, modes) or Clean (widgets only).
+  - **Turn on features:** one row for each switch Tubelight needs, showing On or "Turn on": Default Home, Tubelight Gestures (Dynamic Island and animations), Notification access (island pop-ups, Notifications and Mail widgets, music), Usage access (Screen Time), Calendar and Modify system settings.
+- **Settings** keeps your scroll position when you come back from a permission screen.
+- **realme "risk found" warning:** realme shows it while USB debugging is on. It's about USB debugging, not Tubelight, and goes away when you turn USB debugging off.
 
 ### v2.6.1: safer, so phone security scanners don't flag it
 realme's Phone Manager removed v2.6.0 as a "risk". This version removes the parts that look risky from outside:
 - **No longer watches realme's launcher:** the Clear-all return now uses only Usage access, so no screen watching.
 - **Removed permissions:** changing protected system settings, closing other apps, and asking for unrestricted battery use. Device Care's cleanup and "only in the island" pop-ups degrade gracefully, and battery settings open the normal settings page.
 
-**Download:** [`releases/TubelightLauncher-Full-v2.6.1.apk`](releases/TubelightLauncher-Full-v2.6.1.apk) has everything, including the Dynamic Island. [`releases/TubelightLauncher-v2.6.1.apk`](releases/TubelightLauncher-v2.6.1.apk) is the standard edition, with no accessibility or notification access, which is the least likely to be flagged. If Phone Manager still warns, open it, tap the Tubelight entry and choose **Trust** or **Ignore**.
+**Download:** [`releases/TubelightLauncher-Full-v2.7.0.apk`](releases/TubelightLauncher-Full-v2.7.0.apk) has everything, including the Dynamic Island. [`releases/TubelightLauncher-v2.7.0.apk`](releases/TubelightLauncher-v2.7.0.apk) is the standard edition, with no accessibility or notification access, which is the least likely to be flagged. If Phone Manager still warns, open it, tap the Tubelight entry and choose **Trust** or **Ignore**.
 
 ### v2.6.0: instant answers, Ask AI, Pie Menu in the App Library
 - **Instant answers in search:** worked out on the phone, no internet needed. Tap an answer to copy it.
@@ -259,7 +266,7 @@ I pulled `OplusLauncher.apk` from your narzo 50 Pro (realme UI 5.0, Android 14) 
 
 ## Install on your phone
 
-1. Send `TubelightLauncher-v2.6.1.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
+1. Send `TubelightLauncher-v2.7.0.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
 2. Tap it and choose **Install**. If asked, allow **Install unknown apps**. If a Play Protect sheet appears, tap **More details › Install anyway**.
 3. Open **Tubelight Settings** (new grey gear icon) and tap **Set as Default Home App**.
    Or go to Settings › Apps › Default apps › **Home screen** › Tubelight Launcher.
@@ -281,7 +288,7 @@ If Android says a setting is **"Restricted"** (Android 13+ does this for sideloa
 
 On realme UI: go to Settings › About device › Version and tap **Build number** 7 times. Then go to Settings › Additional settings › Developer options and turn on **USB debugging**. Connect the phone, set USB to **File transfer**, and tap **Allow** on the phone. Then run this from this folder:
 
-`adb install -r TubelightLauncher-Full-v2.6.1.apk`
+`adb install -r TubelightLauncher-Full-v2.7.0.apk`
 
 Finally, go to Settings › Accessibility › **Tubelight Gestures** and turn it on.
 

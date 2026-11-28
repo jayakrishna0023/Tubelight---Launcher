@@ -1521,10 +1521,11 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
                 IosAlert.Button("Later", IosAlert.CANCEL),
                 IosAlert.Button("Set as Default") { SysActions.requestDefaultHome(this, REQ_DEFAULT_HOME) }
             ))
-        } else if (BuildConfig.GESTURES && !SysActions.notificationAccessGranted(this)) {
-            IosAlert.show(this, "Notification badges", "Allow notification access to show red badges on app icons and media controls in Control Center.", listOf(
+        } else if (!prefs.sp.getBoolean("setup_shown", false)) {
+            prefs.sp.edit().putBoolean("setup_shown", true).apply()
+            IosAlert.show(this, "Welcome to Tubelight", "Pick your Home style (iPhone, Nothing or Clean) and turn on the Dynamic Island, notifications and Screen Time.", listOf(
                 IosAlert.Button("Later", IosAlert.CANCEL),
-                IosAlert.Button("Allow") { SysActions.openNotificationAccess(this) }
+                IosAlert.Button("Set Up") { openSettings("setup") }
             ))
         }
     }
