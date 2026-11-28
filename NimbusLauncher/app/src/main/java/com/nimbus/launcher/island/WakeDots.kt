@@ -18,7 +18,7 @@ import kotlin.math.hypot
  * the front camera across a dot grid and fades (about 0.9 s). Drawn in a window that ignores
  * touches, so you can unlock straight away.
  */
-class WakeDots(private val ctx: Context, private val cx: Float, private val cy: Float, private val overlay: Boolean = false) : View(ctx) {
+class WakeDots(private val ctx: Context, private val cx: Float, private val cy: Float) : View(ctx) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private var t = 0f
@@ -28,7 +28,7 @@ class WakeDots(private val ctx: Context, private val cx: Float, private val cy: 
     fun play() {
         val lp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
-            if (overlay) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT

@@ -20,18 +20,11 @@ class BadgeService : NotificationListenerService() {
         BadgeStore.connected = true
         com.nimbus.launcher.media.NowPlaying.retry()
         publish()
-        com.nimbus.launcher.island.OverlayIsland.sync()
-    }
-
-    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
-        super.onConfigurationChanged(newConfig)
-        com.nimbus.launcher.island.OverlayIsland.onConfigurationChanged(newConfig)
     }
 
     override fun onListenerDisconnected() {
         BadgeStore.connected = false
         if (instance === this) instance = null
-        com.nimbus.launcher.island.OverlayIsland.stop()
         super.onListenerDisconnected()
     }
 
@@ -64,7 +57,6 @@ class BadgeService : NotificationListenerService() {
 
     override fun onDestroy() {
         if (instance === this) instance = null
-        com.nimbus.launcher.island.OverlayIsland.stop()
         BadgeStore.connected = false
         super.onDestroy()
     }

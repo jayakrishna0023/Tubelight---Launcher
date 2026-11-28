@@ -4,11 +4,7 @@
 
     <!-- Swipe down for notification shade -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
-    <!-- Bank-safe Dynamic Island (drawn without accessibility) -->
-    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Device Care: RAM boost -->
-    <!-- "Delete App" from the home screen -->
-    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Apply Nimbus wallpapers to the lock screen too -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
     <!-- Control Center tile states -->

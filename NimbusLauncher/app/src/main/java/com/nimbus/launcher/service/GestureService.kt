@@ -14,7 +14,6 @@ class GestureService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
-        com.nimbus.launcher.island.OverlayIsland.stop() // the accessibility island takes over
         try {
             island = com.nimbus.launcher.island.DynamicIsland(this).also {
                 com.nimbus.launcher.island.DynamicIsland.current = it
@@ -41,8 +40,6 @@ class GestureService : AccessibilityService() {
         island?.stop()
         if (com.nimbus.launcher.island.DynamicIsland.current === island) com.nimbus.launcher.island.DynamicIsland.current = null
         island = null
-        if (instance === this) instance = null
-        com.nimbus.launcher.island.OverlayIsland.sync() // bank-safe island carries on without accessibility
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {

@@ -160,9 +160,9 @@ object SysActions {
         ctx.safeStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$pkg")))
     }
 
-    fun uninstall(ctx: Context, pkg: String) {
-        ctx.safeStart(Intent(Intent.ACTION_DELETE, Uri.parse("package:$pkg")))
-    }
+    /** Opens the app's App info page (it has Uninstall). Tubelight doesn't hold the uninstall-other-apps
+     *  permission, because phone security scanners and bank apps treat it as a malware sign. */
+    fun uninstall(ctx: Context, pkg: String) = appDetails(ctx, pkg)
 
     fun restartLauncher(activity: Activity) {
         activity.finishAffinity()
