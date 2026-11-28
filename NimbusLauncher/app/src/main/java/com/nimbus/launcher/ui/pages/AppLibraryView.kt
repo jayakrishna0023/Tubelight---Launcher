@@ -292,6 +292,18 @@ class AppLibraryView(private val L: Launcher) : FrameLayout(L) {
             render("")
         }
 
+        private fun answerRow(title: String, sub: String, small: Boolean = false, onClick: () -> Unit): View {
+            val box = LinearLayout(L).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(16.dp, if (small) 10.dp else 14.dp, 16.dp, if (small) 10.dp else 14.dp)
+                background = android.graphics.drawable.GradientDrawable().apply { cornerRadius = 18f.dp; setColor(0x33FFFFFF) }
+                setOnClickListener { onClick() }
+            }
+            box.addView(TextView(L).apply { text = title; setTextColor(Glass.contentColor); textSize = if (small) 16f else 24f; typeface = Fonts.bold })
+            box.addView(TextView(L).apply { text = sub; setTextColor(Glass.contentColor2); textSize = 13f })
+            return box.also { it.layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).apply { topMargin = 8.dp } }
+        }
+
         private fun styleChips() {
             val cur = L.prefs.librarySort
             sorts.forEachIndexed { i, (k, _) ->
@@ -340,6 +352,31 @@ class AppLibraryView(private val L: Launcher) : FrameLayout(L) {
                     }
                 }
                 col.addView(AppRow(L, a), LinearLayout.LayoutParams(MATCH, 54.dp))
+            }
+            if (q.isNotBlank()) {
+                // Answers right here: calculator, conversions, instant answers, actions
+                val ctx = L
+                val calc = if (L.prefs.searchCalc) com.nimbus.launcher.util.Calc.evaluate(q)?.let { "= " + com.nimbus.launcher.util.Calc.format(it) to "Calculator" } else null
+                val ans = com.nimbus.launcher.ui.overlay.Answers.answer(q)?.let { it.value to it.detail }
+                val conv = com.nimbus.launcher.ui.overlay.Converter.convert(ctx, q) { render(input.text.toString()) }?.let { it.value to it.detail }
+                val cmd = com.nimbus.launcher.ui.overlay.QuickCommands.match(q)
+                var idx = 0
+                for (r in listOfNotNull(calc, ans, conv)) {
+                    col.addView(answerRow(r.first, r.second) {
+                        val cm = ctx.getSystemService(android.content.ClipboardManager::class.java)
+                        cm.setPrimaryClip(android.content.ClipData.newPlainText("Answer", r.first.removePrefix("= ")))
+                        android.widget.Toast.makeText(ctx, "Copied", android.widget.Toast.LENGTH_SHORT).show()
+                    }, idx++)
+                }
+                if (cmd != null) col.addView(answerRow(cmd.title, cmd.subtitle) { cmd.run(ctx) }, idx++)
+                // Ask AI apps you have installed (sent only when you tap)
+                if (q.length >= 3 && calc == null) for ((pkg, name) in listOf("com.anthropic.claude" to "Claude", "com.openai.chatgpt" to "ChatGPT", "com.google.android.apps.bard" to "Gemini")) {
+                    if (ctx.packageManager.getLaunchIntentForPackage(pkg) == null) continue
+                    col.addView(answerRow("Ask $name", "“$q”", small = true) {
+                        val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, q).setPackage(pkg)
+                        try { ctx.startActivity(send) } catch (e: Exception) { ctx.packageManager.getLaunchIntentForPackage(pkg)?.let { ctx.startActivity(it) } }
+                    })
+                }
             }
             if (q.isNotBlank()) col.addView(TextView(L).apply {
                 text = "Search everywhere for “$q”  ›"

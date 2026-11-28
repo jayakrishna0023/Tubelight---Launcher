@@ -68,6 +68,7 @@ object WidgetRegistry {
         Widgets.GLANCE -> GlanceWidget(L)
         Widgets.NOTIFS -> NotificationsWidget(L)
         Widgets.MAIL -> MailWidget(L)
+        Widgets.SPACER -> SpacerWidget(L)
         else -> null
     }
 }

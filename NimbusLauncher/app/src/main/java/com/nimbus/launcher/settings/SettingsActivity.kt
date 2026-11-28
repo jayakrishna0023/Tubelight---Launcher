@@ -279,6 +279,9 @@ class SettingsActivity : Activity() {
         ui.row(g3, Glyph.CALENDAR, Palette.orange, "Calendar Events in At a Glance", if (calOk) "Allowed" else "Off", chevron = !calOk) {
             if (!calOk) requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 44)
         }
+        ui.row(g3, Glyph.GRID, Palette.graphite, "Add Empty Space", subtitle = "Push widgets down to place them anywhere, even the middle", chevron = false) {
+            app.model.addWidgetToTop(com.nimbus.launcher.model.Widgets.SPACER, 4, 1); bump(); toast("Empty space added. Hold it to resize or drag it")
+        }
         ui.row(g3, Glyph.BELL, Palette.red, "Add Mail Widget", subtitle = "Read your latest emails on the Home Screen", chevron = false) {
             app.model.addWidgetToTop(com.nimbus.launcher.model.Widgets.MAIL, 4, 2); bump(); toast("Mail widget added to Home")
         }

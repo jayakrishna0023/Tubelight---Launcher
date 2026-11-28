@@ -55,6 +55,7 @@ object Widgets {
     const val GLANCE = "glance"
     const val NOTIFS = "notifs"
     const val MAIL = "mail"
+    const val SPACER = "spacer"
     const val ANDROID = "android"
 
     /** Sizes (columns x rows) a widget can be resized to from its long-press menu. */
@@ -63,7 +64,10 @@ object Widgets {
         SEARCH -> listOf(2 to 1, 4 to 1)
         FOOD -> listOf(4 to 1, 2 to 2, 4 to 2)
         GLANCE -> listOf(4 to 1, 4 to 2)
-        NOTIFS, MAIL -> listOf(2 to 2, 4 to 2, 4 to 3)
+        NOTIFS, MAIL -> listOf(2 to 2, 4 to 2, 4 to 3, 4 to 4)
+        SPACER -> listOf(1 to 1, 2 to 1, 4 to 1, 2 to 2, 4 to 2)
+        CALENDAR -> listOf(2 to 2, 4 to 2, 4 to 3)
+        NOTES -> listOf(2 to 2, 4 to 2, 4 to 4)
         SHORTCUTS, TOGGLES -> listOf(4 to 1, 2 to 2, 4 to 2)
         SUGGESTIONS -> listOf(4 to 1, 4 to 2, 4 to 4)
         ANDROID -> listOf(2 to 1, 4 to 1, 2 to 2, 4 to 2, 4 to 3, 4 to 4)
@@ -73,6 +77,7 @@ object Widgets {
     }
 
     fun sizeName(sx: Int, sy: Int) = when {
+        sx == 1 && sy == 1 -> "Tiny"
         sy == 1 -> if (sx >= 4) "Slim" else "Mini"
         sy >= 4 -> "Large"
         sy == 3 -> "Tall"
@@ -102,6 +107,7 @@ object Widgets {
         GLANCE -> "At a Glance"
         NOTIFS -> "Notifications"
         MAIL -> "Mail"
+        SPACER -> "Empty Space"
         else -> "Widget"
     }
 }

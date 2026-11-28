@@ -1230,6 +1230,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     }
 
     private fun setEditingFlags(on: Boolean) {
+        WidgetRegistry.refreshAll() // Empty Space shows its outline only while editing
         for (cl in pageViews) for (v in cl.allViews()) {
             (v as? IconView)?.editing = on
             (v as? WidgetContainer)?.editing = on
