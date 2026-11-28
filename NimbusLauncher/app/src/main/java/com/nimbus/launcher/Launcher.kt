@@ -193,6 +193,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     override fun onResume() {
         super.onResume()
         processDirtyPrefs()
+        com.nimbus.launcher.island.OverlayIsland.sync()
         com.nimbus.launcher.util.Modes.tick(this)
         com.nimbus.launcher.util.DailyWallpaper.tick(this)
         wallFx?.let { fx -> fx.mode = prefs.sp.getString("wall_fx", "weather") ?: "weather"; fx.post { fx.start() } }
@@ -919,13 +920,20 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         if (BuildConfig.GESTURES && !bankPrompted && com.nimbus.launcher.model.PayApps.isPayment(a.pkg, a.label) && SysActions.gestureServiceEnabled(this)) {
             bankPrompted = true
             val dev = if (devOptionsOn()) "\n\nAlso turn off Developer options (Settings › Additional settings › Developer options), because most bank apps refuse to open while it's on." else ""
-            IosAlert.show(this, "Opening a banking app", "Many bank and UPI apps won't open while an accessibility service from outside the Play Store is on, like Tubelight Gestures (the Dynamic Island). Turn it off while you bank? Turn it back on any time in Settings › Setup & Home Style.$dev", listOf(
-                IosAlert.Button("Open Anyway", IosAlert.CANCEL) { launchApp(a, v) },
-                IosAlert.Button("Turn Off & Open") {
-                    com.nimbus.launcher.service.GestureService.turnOff()
-                    Exec.main.postDelayed({ launchApp(a, v) }, 600)
-                }
-            ))
+            val draw = com.nimbus.launcher.island.OverlayIsland.canDraw(this)
+            val keep = if (draw) " The Dynamic Island keeps working in bank-safe mode." else " To keep the Dynamic Island while you bank, allow Tubelight to display over other apps."
+            val buttons = arrayListOf(IosAlert.Button("Open Anyway", IosAlert.CANCEL) { launchApp(a, v) })
+            if (!draw) buttons += IosAlert.Button("Turn Off & Keep Island") {
+                com.nimbus.launcher.island.OverlayIsland.setEnabled(this, true)
+                com.nimbus.launcher.service.GestureService.turnOff()
+                com.nimbus.launcher.island.OverlayIsland.requestPermission(this)
+                android.widget.Toast.makeText(this, "Allow Tubelight, then come back and open ${a.label}", android.widget.Toast.LENGTH_LONG).show()
+            }
+            buttons += IosAlert.Button("Turn Off & Open") {
+                com.nimbus.launcher.service.GestureService.turnOff()
+                Exec.main.postDelayed({ launchApp(a, v) }, 600)
+            }
+            IosAlert.show(this, "Opening a banking app", "Many bank and UPI apps won't open while an accessibility service from outside the Play Store is on, like Tubelight Gestures. Turn it off while you bank?$keep$dev", buttons)
             return
         }
         if (a.key in prefs.mindfulApps && !com.nimbus.launcher.ui.overlay.MindfulOverlay.inGrace(a.key)) {

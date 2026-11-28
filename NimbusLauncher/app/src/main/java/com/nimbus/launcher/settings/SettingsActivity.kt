@@ -656,9 +656,21 @@ class SettingsActivity : Activity() {
         }
         ui.row(g2, Glyph.HOURGLASS, Palette.indigo, "Usage Access", status(SysActions.usageAccessGranted(this)),
             subtitle = "Screen Time widget, app usage, Clear-all return") { SysActions.requestUsageAccess(this) }
+        if (BuildConfig.GESTURES) {
+            val draw = com.nimbus.launcher.island.OverlayIsland.canDraw(this)
+            val on = draw && com.nimbus.launcher.island.OverlayIsland.enabled(this)
+            ui.row(g2, Glyph.SHIELD, Palette.green, "Bank-Safe Island", if (!draw) "Turn on" else if (on) "On" else "Off",
+                subtitle = "Keeps the Dynamic Island when Tubelight Gestures is off, so bank apps still open. Uses Display over other apps") {
+                if (!draw) com.nimbus.launcher.island.OverlayIsland.requestPermission(this)
+                else { com.nimbus.launcher.island.OverlayIsland.setEnabled(this, !on); toast(if (!on) "Bank-safe island is on" else "Bank-safe island is off"); refresh() }
+            }
+        }
         if (BuildConfig.GESTURES && SysActions.gestureServiceEnabled(this)) ui.row(g2, Glyph.SHIELD, Palette.green, "Bank-Safe Mode",
-            subtitle = "Turn off Tubelight Gestures so banking apps open. Turn it back on with the row above", chevron = false) {
-            com.nimbus.launcher.service.GestureService.turnOff(); toast("Tubelight Gestures is off. Bank apps can open now"); refresh()
+            subtitle = "Turn off Tubelight Gestures so banking apps open. The island keeps running if Bank-Safe Island is on", chevron = false) {
+            com.nimbus.launcher.service.GestureService.turnOff()
+            if (!com.nimbus.launcher.island.OverlayIsland.canDraw(this)) { toast("Gestures is off. Allow Display over other apps to keep the island"); com.nimbus.launcher.island.OverlayIsland.requestPermission(this) }
+            else toast("Tubelight Gestures is off. Bank apps can open now, and the island stays")
+            Exec.main.postDelayed({ refresh() }, 500)
         }
         val devOn = try { android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 } catch (e: Exception) { false }
         if (devOn) ui.row(g2, Glyph.SHIELD, Palette.red, "Developer Options Are On",

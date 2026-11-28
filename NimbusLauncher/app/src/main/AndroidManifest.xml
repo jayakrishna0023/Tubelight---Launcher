@@ -4,6 +4,8 @@
 
     <!-- Swipe down for notification shade -->
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
+    <!-- Bank-safe Dynamic Island (drawn without accessibility) -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Device Care: RAM boost -->
     <!-- "Delete App" from the home screen -->
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />

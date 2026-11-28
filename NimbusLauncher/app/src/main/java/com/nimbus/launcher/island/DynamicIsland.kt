@@ -1,6 +1,5 @@
 package com.nimbus.launcher.island
 
-import android.accessibilityservice.AccessibilityService
 import android.app.ActivityOptions
 import android.app.KeyguardManager
 import android.app.Notification
@@ -43,7 +42,8 @@ import com.nimbus.launcher.util.Prefs
  * Shows: music (compact + expanded player), incoming notifications, charging, ringer mode.
  * Costs nothing while idle: no timers, no animation, one small window.
  */
-class DynamicIsland(private val svc: AccessibilityService) {
+/** [overlay] = hosted by the notification listener in a "Display over other apps" window (no accessibility, so bank apps open). */
+class DynamicIsland(private val svc: android.app.Service, val overlay: Boolean = false) {
     enum class Kind { HIDDEN, IDLE, MUSIC, MUSIC_EXPANDED, NOTIF, CHARGING, RINGER, PREVIEW, LIVE, AUDIO, LOWBAT, UNLOCK, STATUS }
 
     /** A short pill: money received or paid, a Mode turning on, the phone locking. */
@@ -108,7 +108,7 @@ class DynamicIsland(private val svc: AccessibilityService) {
     val view = IslandView(svc, this)
     private val lp = WindowManager.LayoutParams(
         1, 1,
-        WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+        if (overlay) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
@@ -184,7 +184,7 @@ class DynamicIsland(private val svc: AccessibilityService) {
                 Intent.ACTION_SCREEN_ON -> {
                     // Wake animation over the lock screen: the island drops a padlock (it swings open on unlock)
                     val locked = try { km.isKeyguardLocked } catch (e: Exception) { false }
-                    if (locked && prefs.sp.getBoolean("wake_anim", true)) try { WakeDots(svc, holeCx, holeCy).play() } catch (_: Exception) {}
+                    if (locked && prefs.sp.getBoolean("wake_anim", true)) try { WakeDots(svc, holeCx, holeCy, overlay).play() } catch (_: Exception) {}
                     if (prefs.islandLive && locked) showStatus(com.nimbus.launcher.util.Glyph.LOCK, "${batteryLevel()}%", 0xFFFFFFFF.toInt(), 1500) else apply()
                 }
                 Intent.ACTION_BATTERY_LOW -> if (prefs.islandCharging) { chargeLevel = batteryLevel(); show(Kind.LOWBAT, 3200) }
