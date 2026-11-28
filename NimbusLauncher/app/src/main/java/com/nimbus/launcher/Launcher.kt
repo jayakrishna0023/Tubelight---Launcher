@@ -206,8 +206,9 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         stopped = false
         if (bound && !prefs.onboarded) {
             prefs.onboarded = true
-            Exec.main.postDelayed({ onboarding() }, 600)
+            prefs.sp.edit().putBoolean("setup_shown", true).apply()
         }
+        if (bound && !prefs.sp.getBoolean("wizard_done", false)) Exec.main.postDelayed({ setupWizard() }, 700)
     }
 
     /** iOS: when you come back Home (or unlock), the icons settle in from slightly larger. GPU layers only. */
@@ -887,6 +888,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         if (requestCode == 42 && ok) useMyLocation()
         if (requestCode == 43 && ok) overlays.find<com.nimbus.launcher.ui.overlay.SpotlightOverlay>()?.requery()
         if (requestCode == 44 && ok) WidgetRegistry.refreshAll()
+        if (requestCode == 45) { WidgetRegistry.refreshAll(); Exec.main.postDelayed({ setupWizard() }, 300) }
     }
 
     /** Opens the phone's own Weather app (realme Weather), or a web forecast when there is none. */
@@ -1513,6 +1515,53 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             registerReceiver(batteryReceiver, bf)
         }
         receiversRegistered = true
+    }
+
+    private val wizardSkipped = HashSet<String>()
+    private var wizardOpen = false
+
+    /**
+     * First-run setup: one permission at a time, each with Allow and Skip. It continues where it left
+     * off when you come back from a settings screen, then asks for your Home style.
+     */
+    private fun setupWizard() {
+        if (isFinishing || wizardOpen || stopped || !overlays.isEmpty) return
+        fun step(id: String, title: String, msg: String, allow: () -> Unit) {
+            wizardOpen = true
+            IosAlert.show(this, title, msg, listOf(
+                IosAlert.Button("Skip", IosAlert.CANCEL) { wizardSkipped += id; wizardOpen = false; Exec.main.postDelayed({ setupWizard() }, 250) },
+                IosAlert.Button("Allow") { wizardSkipped += id; wizardOpen = false; allow() }
+            ))
+        }
+        val calOk = checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val conOk = checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        when {
+            "home" !in wizardSkipped && !SysActions.isDefaultHome(this) -> step("home", "Welcome to Tubelight 1/6",
+                "Make Tubelight your Home app so the Home button, gestures and widgets work.") { SysActions.requestDefaultHome(this, REQ_DEFAULT_HOME) }
+            BuildConfig.GESTURES && "gest" !in wizardSkipped && !SysActions.gestureServiceEnabled(this) -> step("gest", "Dynamic Island 2/6",
+                "Turn on \"Tubelight Gestures\" in the next screen (Downloaded apps). It draws the Dynamic Island, wake and lock animations and double-tap to lock. Tubelight never reads your screen.") { SysActions.openAccessibilitySettings(this) }
+            BuildConfig.GESTURES && "notif" !in wizardSkipped && !SysActions.notificationAccessGranted(this) -> step("notif", "Notifications 3/6",
+                "Allow notification access for island pop-ups, the Notifications and Mail widgets, music controls and badges. Nothing leaves your phone.") { SysActions.openNotificationAccess(this) }
+            "usage" !in wizardSkipped && !SysActions.usageAccessGranted(this) -> step("usage", "Screen Time 4/6",
+                "Allow Usage access so Screen Time matches Digital Wellbeing and app suggestions learn what you use.") { SysActions.requestUsageAccess(this) }
+            "perm" !in wizardSkipped && (!calOk || !conOk) -> step("perm", "Calendar & Contacts 5/6",
+                "Show your next events in At a Glance and find people in Search. Android will ask you next.") {
+                requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.READ_CONTACTS), 45)
+            }
+            "style" !in wizardSkipped -> {
+                wizardOpen = true
+                IosAlert.show(this, "Home Style 6/6", "How should your Home Screen look? You can change it any time in Settings › Setup & Home Style.", listOf(
+                    IosAlert.Button("iPhone (apps and widgets)") { wizardSkipped += "style"; wizardOpen = false; model.resetLayout(); prefs.sp.edit().putString("home_style", "ios").apply(); setupWizard() },
+                    IosAlert.Button("Nothing (no app icons)") { wizardSkipped += "style"; wizardOpen = false; model.nothingHome(); prefs.sp.edit().putString("home_style", "nothing").apply(); setupWizard() },
+                    IosAlert.Button("Clean (widgets only)") { wizardSkipped += "style"; wizardOpen = false; model.cleanHome(BuildConfig.GESTURES); prefs.sp.edit().putString("home_style", "clean").apply(); setupWizard() },
+                    IosAlert.Button("Keep current", IosAlert.CANCEL) { wizardSkipped += "style"; wizardOpen = false; setupWizard() }
+                ))
+            }
+            else -> {
+                prefs.sp.edit().putBoolean("wizard_done", true).apply()
+                toast("Tubelight is ready. Settings › Setup & Home Style to change anything")
+            }
+        }
     }
 
     private fun onboarding() {

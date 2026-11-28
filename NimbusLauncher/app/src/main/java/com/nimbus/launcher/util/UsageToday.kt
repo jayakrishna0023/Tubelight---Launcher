@@ -35,22 +35,29 @@ object UsageToday {
             val usm = ctx.getSystemService(UsageStatsManager::class.java)
             val ev = usm.queryEvents(start, now)
             val e = UsageEvents.Event()
-            val open = HashMap<String, Long>() // "pkg/class" -> resumed at
-            val seen = HashSet<String>()
+            // One app in front at a time; the time stops when another app comes up, it closes, or the screen locks/turns off
+            var cur: String? = null
+            var since = 0L
+            var first = true
+            val open = HashSet<String>() // the current app's screens that are showing
+            fun end(t: Long) { cur?.let { out[it] = (out[it] ?: 0L) + (t - since).coerceAtLeast(0L) }; cur = null; open.clear() }
             while (ev.hasNextEvent()) {
                 ev.getNextEvent(e)
-                val key = e.packageName + "/" + e.className
                 when (e.eventType) {
-                    UsageEvents.Event.ACTIVITY_RESUMED -> { open[key] = e.timeStamp; seen += key }
-                    UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
-                        // Paused without a resume today: it was already open at midnight
-                        val from = open.remove(key) ?: if (key !in seen) start else null
-                        seen += key
-                        if (from != null) out[e.packageName] = (out[e.packageName] ?: 0L) + (e.timeStamp - from)
+                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        if (e.packageName != cur) { end(e.timeStamp); cur = e.packageName; since = e.timeStamp }
+                        open += e.className ?: ""
                     }
+                    UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> {
+                        if (e.packageName == cur) { open -= e.className ?: ""; if (open.isEmpty()) end(e.timeStamp) }
+                        else if (first && cur == null) out[e.packageName] = (out[e.packageName] ?: 0L) + (e.timeStamp - start) // open at midnight
+                    }
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.KEYGUARD_SHOWN, UsageEvents.Event.DEVICE_SHUTDOWN -> end(e.timeStamp)
                 }
+                first = false
             }
-            for ((key, from) in open) { val pkg = key.substringBefore('/'); out[pkg] = (out[pkg] ?: 0L) + (now - from) }
+            val pm = ctx.getSystemService(android.os.PowerManager::class.java)
+            if (pm?.isInteractive == true) end(now) else cur = null
         } catch (_: Exception) {}
         val skip = homePackages(ctx) + setOf("com.android.systemui", ctx.packageName)
         cache = out.filterKeys { it !in skip }
