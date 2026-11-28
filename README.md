@@ -4,10 +4,14 @@ Original design inspired by iOS 26 "Liquid Glass"; no Apple assets are used. And
 
 | File | Install from | What's different |
 |---|---|---|
-| `TubelightLauncher-Full-v2.8.0.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
-| `TubelightLauncher-v2.8.0.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
+| `TubelightLauncher-Full-v2.8.1.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
+| `TubelightLauncher-v2.8.1.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
 
 **Why two files:** In India, Google Play Protect blocks apps installed from WhatsApp, a browser or a file manager if they contain a **notification listener** or **accessibility service**. v1.0 had both and v1.1 still had the notification listener, so both showed "App not installed". The standard edition contains neither. Installing from a PC over USB isn't covered by that rule, so the Full edition can include them. Both editions use the same package and key, so either one updates the other and keeps your home screen.
+
+### v2.8.1: dock apps picker, Screen Time access
+- **Dock apps:** Settings › Dock now lists your apps. Tick up to 4 or 5 to put them in the dock, in the order you pick, or use "Phone, Messages, Browser, Camera" to reset it. The Nothing and Clean styles fill an empty dock automatically.
+- **Screen Time:** when Usage access is off, the widget says "Tap to allow Usage access" and the tap opens that setting. Once it's allowed, it shows today's time, counted like Digital Wellbeing, and a tap opens Digital Wellbeing.
 
 ### v2.8.0: answers in App Library search, Empty Space to place widgets anywhere
 - **App Library search answers directly:** calculator ("12*8" gives "= 96"), conversions, instant answers ("15% of 2400", "time in london") and actions ("timer 10 min"). Tap an answer to copy it. "Ask Claude / ChatGPT / Gemini" appear for other questions, and "Search everywhere" opens the full search.
@@ -26,7 +30,7 @@ realme's Phone Manager removed v2.6.0 as a "risk". This version removes the part
 - **No longer watches realme's launcher:** the Clear-all return now uses only Usage access, so no screen watching.
 - **Removed permissions:** changing protected system settings, closing other apps, and asking for unrestricted battery use. Device Care's cleanup and "only in the island" pop-ups degrade gracefully, and battery settings open the normal settings page.
 
-**Download:** [`releases/TubelightLauncher-Full-v2.8.0.apk`](releases/TubelightLauncher-Full-v2.8.0.apk) has everything, including the Dynamic Island. [`releases/TubelightLauncher-v2.8.0.apk`](releases/TubelightLauncher-v2.8.0.apk) is the standard edition, with no accessibility or notification access, which is the least likely to be flagged. If Phone Manager still warns, open it, tap the Tubelight entry and choose **Trust** or **Ignore**.
+**Download:** [`releases/TubelightLauncher-Full-v2.8.1.apk`](releases/TubelightLauncher-Full-v2.8.1.apk) has everything, including the Dynamic Island. [`releases/TubelightLauncher-v2.8.1.apk`](releases/TubelightLauncher-v2.8.1.apk) is the standard edition, with no accessibility or notification access, which is the least likely to be flagged. If Phone Manager still warns, open it, tap the Tubelight entry and choose **Trust** or **Ignore**.
 
 ### v2.6.0: instant answers, Ask AI, Pie Menu in the App Library
 - **Instant answers in search:** worked out on the phone, no internet needed. Tap an answer to copy it.
@@ -271,7 +275,7 @@ I pulled `OplusLauncher.apk` from your narzo 50 Pro (realme UI 5.0, Android 14) 
 
 ## Install on your phone
 
-1. Send `TubelightLauncher-v2.8.0.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
+1. Send `TubelightLauncher-v2.8.1.apk` to the phone (WhatsApp "Message yourself" works), or use the USB method below for the Full edition.
 2. Tap it and choose **Install**. If asked, allow **Install unknown apps**. If a Play Protect sheet appears, tap **More details › Install anyway**.
 3. Open **Tubelight Settings** (new grey gear icon) and tap **Set as Default Home App**.
    Or go to Settings › Apps › Default apps › **Home screen** › Tubelight Launcher.
@@ -293,7 +297,7 @@ If Android says a setting is **"Restricted"** (Android 13+ does this for sideloa
 
 On realme UI: go to Settings › About device › Version and tap **Build number** 7 times. Then go to Settings › Additional settings › Developer options and turn on **USB debugging**. Connect the phone, set USB to **File transfer**, and tap **Allow** on the phone. Then run this from this folder:
 
-`adb install -r TubelightLauncher-Full-v2.8.0.apk`
+`adb install -r TubelightLauncher-Full-v2.8.1.apk`
 
 Finally, go to Settings › Accessibility › **Tubelight Gestures** and turn it on.
 

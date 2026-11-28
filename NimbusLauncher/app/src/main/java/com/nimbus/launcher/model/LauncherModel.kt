@@ -206,6 +206,7 @@ class LauncherModel(private val app: NimbusApp) {
         normalize()
         saveLayout()
         notifyChanged(LAYOUT)
+        ensureDock()
     }
 
     /**
@@ -231,6 +232,7 @@ class LauncherModel(private val app: NimbusApp) {
         normalize()
         saveLayout()
         notifyChanged(LAYOUT)
+        ensureDock()
     }
 
     /** Puts a widget at the top of the first Home Screen page (from Settings, even when the layout is locked). */
@@ -241,6 +243,21 @@ class LauncherModel(private val app: NimbusApp) {
         saveLayout()
         notifyChanged(LAYOUT)
     }
+
+    /** Phone, Messages, browser and Camera: what a fresh dock starts with. */
+    fun defaultDockKeys(): List<String> = buildDefault(apps).dock.filterIsInstance<AppItem>().map { it.key }
+
+    fun dockKeys(): List<String> = layout.dock.filterIsInstance<AppItem>().map { it.key }
+
+    /** Replaces the dock with these apps (in this order). */
+    fun setDock(keys: List<String>) {
+        layout.dock.clear()
+        keys.distinct().take(app.prefs.dockCount).forEach { layout.dock.add(AppItem(Ids.next(), it)) }
+        normalize(); saveLayout(); notifyChanged(LAYOUT)
+    }
+
+    /** Never leave the dock empty after a Home style change. */
+    fun ensureDock() { if (layout.dock.isEmpty()) setDock(defaultDockKeys()) }
 
     fun resetLayout() {
         layout = buildDefault(apps)

@@ -322,6 +322,24 @@ class SettingsActivity : Activity() {
         seg.onChange = { prefs.dockCount = if (it == 1) 5 else 4 }
         ui.custom(g2, seg)
         ui.footer(col, "Drag apps or folders in and out of the dock while the icons jiggle.")
+
+        // Pick dock apps from a list
+        val max = prefs.dockCount
+        val chosen = app.model.dockKeys().toMutableList()
+        val g3 = ui.group(col, "Dock apps (up to $max, in the order you pick)")
+        ui.row(g3, Glyph.REFRESH, Palette.blue, "Phone, Messages, Browser, Camera", subtitle = "Reset to the usual dock", chevron = false) {
+            app.model.setDock(app.model.defaultDockKeys()); bump(); toast("Dock reset"); refresh()
+        }
+        val g4 = ui.group(col)
+        val apps = app.model.visibleApps.filter { !it.isWork }
+        val ordered = chosen.mapNotNull { k -> apps.firstOrNull { it.key == k } } + apps.filter { it.key !in chosen }
+        for (a in ordered) {
+            val idx = chosen.indexOf(a.key)
+            ui.checkRow(g4, if (idx >= 0) "${idx + 1}.  ${a.label}" else a.label, idx >= 0, bitmap = app.model.icon(a.key)) {
+                if (idx >= 0) chosen.removeAt(idx) else if (chosen.size < max) chosen += a.key else toast("The dock holds $max apps. Remove one first.")
+                app.model.setDock(chosen); bump(); refresh()
+            }
+        }
         return sv
     }
 

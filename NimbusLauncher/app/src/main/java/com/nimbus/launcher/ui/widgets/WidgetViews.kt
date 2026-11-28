@@ -918,8 +918,8 @@ class ScreenTimeWidget(L: Launcher) : WidgetView(L) {
         glyph(c, Glyph.HOURGLASS, pad + 8f.dp, pad + 8f.dp, 16f.dp, Palette.indigo)
         text(c, "Screen Time", pad + 22f.dp, pad + 13f.dp, 13f.sp, text2, Fonts.semibold)
         if (!SysActions.usageAccessGranted(L)) {
-            text(c, "Digital Wellbeing", pad, h * 0.58f, 16f.sp, ink, Fonts.semibold, maxW = w - 2 * pad)
-            text(c, "Hold › Allow Usage Access to see your time here", pad, h * 0.58f + 20f.dp, 12f.sp, text2, maxW = w - 2 * pad)
+            text(c, "Tap to allow Usage access", pad, h * 0.58f, 16f.sp, ink, Fonts.semibold, maxW = w - 2 * pad)
+            text(c, "Then your screen time shows here, like Digital Wellbeing", pad, h * 0.58f + 20f.dp, 12f.sp, text2, maxW = w - 2 * pad)
             return
         }
         val u = cache ?: return
@@ -949,7 +949,9 @@ class ScreenTimeWidget(L: Launcher) : WidgetView(L) {
 
     private fun iconOf(pkg: String) = L.model.apps.firstOrNull { it.pkg == pkg && !it.isWork }?.let { L.model.icon(it.key) }
 
-    override fun onTap(x: Float, y: Float) = L.openDigitalWellbeing()
+    override fun onTap(x: Float, y: Float) {
+        if (!SysActions.usageAccessGranted(L)) SysActions.requestUsageAccess(L) else L.openDigitalWellbeing()
+    }
 }
 
 /** Nothing-style shortcuts: round app buttons (choose them in Settings, Home Screen, Shortcut Apps). */
