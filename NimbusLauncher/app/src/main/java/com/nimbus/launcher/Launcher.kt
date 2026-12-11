@@ -380,6 +380,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         Glass.winH = p.height
         Glass.reduceTransparency = prefs.reduceTransparency
         Glass.solidWidgets = prefs.widgetStyle == "solid"
+        Glass.materialWidgets = prefs.widgetStyle == "material"
+        Glass.dockShelf = prefs.sp.getBoolean("dock_shelf", true)
         blur.reduce = prefs.reduceTransparency
         home.pivotX = p.width / 2f
         home.pivotY = p.height / 2f
@@ -669,7 +671,9 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     fun onDoubleTap() { if (!editMode) performAction(prefs.gDoubleTap) }
     fun onEmptyTap() { if (editMode) exitEditMode() }
     fun onEmptyLongPress() = enterEditMode()
-    fun onPinchIn() = enterEditMode()
+    fun onPinchIn() { if (!editMode) performAction(prefs.gPinchIn) }
+    fun onPinchOut() { if (!editMode) { performHapticFeedbackSafe(); performAction(prefs.gPinchOut) } }
+    fun onTwoFingerSwipe(up: Boolean) { if (!editMode) { performHapticFeedbackSafe(); performAction(if (up) prefs.gTwoUp else prefs.gTwoDown) } }
 
     // ---------------------------------------------------------------- Reachability (realme "icon pull-down")
 
@@ -781,7 +785,35 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             "care" -> openDeviceCare()
             "edit" -> enterEditMode()
             "pie" -> overlays.show(com.nimbus.launcher.ui.overlay.PieMenuOverlay(this))
+            "widgets" -> openWidgetPicker()
+            "camera" -> if (!safeStart(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))) toast("No camera app found")
+            "assistant" -> if (!safeStart(Intent(Intent.ACTION_VOICE_COMMAND)) && !safeStart(Intent(Intent.ACTION_ASSIST))) toast("No assistant found")
+            "voice" -> startVoiceSearch()
+            "torch" -> toggleTorch()
+            "focus" -> toggleFocusMode()
         }
+    }
+
+    private var torchOn = false
+
+    /** Torch on/off from a gesture. */
+    fun toggleTorch() {
+        try {
+            val cm = getSystemService(android.hardware.camera2.CameraManager::class.java)
+            val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } ?: return toast("No torch on this phone")
+            torchOn = !torchOn
+            cm.setTorchMode(id, torchOn)
+        } catch (e: Exception) { toast("Couldn't switch the torch") }
+    }
+
+    /**
+     * Focus Mode (from Zpic and Pixel's Digital Wellbeing): while it's on, every app with a Mindful
+     * Pause or a daily limit asks "Stay focused?" before it opens.
+     */
+    fun toggleFocusMode() {
+        prefs.focusMode = !prefs.focusMode
+        toast(if (prefs.focusMode) "Focus on: distracting apps need an extra tap" else "Focus off")
+        WidgetRegistry.refreshAll()
     }
 
     fun promptGestureService() {
@@ -842,6 +874,98 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             IosAlert.Button("Cancel", IosAlert.CANCEL),
             IosAlert.Button("Save") { text -> prefs.notesText = text?.trim().orEmpty(); WidgetRegistry.refreshAll() }
         ), input = prefs.notesText, inputHint = "Write something…", multiline = true)
+    }
+
+    /**
+     * Pixel style (inspired by Pixel Launcher, PixelOS and Zpic): At a Glance on the wallpaper,
+     * a calm empty middle, one row of favourites, the search bar, and a shelf-less dock.
+     * Circle icons, Material You colours and tonal widgets; every other app is a swipe up away.
+     */
+    fun applyPixelStyle() {
+        if (model.apps.isEmpty()) { toast("Still loading your apps, try again in a moment"); return }
+        prefs.iconShape = "circle"
+        prefs.widgetStyle = "material"
+        prefs.materialYou = true
+        prefs.showLabels = true
+        prefs.pageEffect = "slide"
+        prefs.sp.edit().putBoolean("dock_shelf", false).putString("home_style", "pixel").apply()
+        model.pixelHome()
+        app.applyGlobals()
+        recreate()
+    }
+
+    /** Daily open limit for one app. */
+    fun chooseOpenLimit(a: AppInfo) {
+        val cur = prefs.openLimit(a.key)
+        val buttons = listOf(0, 1, 3, 5, 10, 20).map { n ->
+            IosAlert.Button((if (n == cur) "✓  " else "") + if (n == 0) "No Limit" else "$n times a day") {
+                prefs.setOpenLimit(a.key, n)
+                toast(if (n == 0) "${a.label} has no daily limit" else "${a.label}: $n opens a day")
+            }
+        } + IosAlert.Button("Cancel", IosAlert.CANCEL)
+        IosAlert.show(this, "Daily Limit", "Opened ${prefs.opensToday(a.key)} times today through Tubelight. After the limit, it asks before opening.", buttons)
+    }
+
+    /** Checklist widget: one item per line. */
+    fun editChecklist() {
+        val C = com.nimbus.launcher.ui.widgets.ChecklistWidget
+        IosAlert.show(this, "Checklist", "One item per line. Tap an item on the widget to tick it off.", listOf(
+            IosAlert.Button("Cancel", IosAlert.CANCEL),
+            IosAlert.Button("Save") { text ->
+                val old = C.items(prefs.sp).associateBy { it.removePrefix("[x] ") }
+                // Keep ticks on items that are still there
+                val lines = text.orEmpty().lines().map { it.trim() }.filter { it.isNotEmpty() }.map { l -> old[l.removePrefix("[x] ")] ?: l }
+                prefs.sp.edit().putString(C.PREF, lines.joinToString("\n")).apply()
+                WidgetRegistry.refreshAll()
+            }
+        ), input = C.items(prefs.sp).joinToString("\n") { it.removePrefix("[x] ") }, inputHint = "Buy milk", multiline = true)
+    }
+
+    /** Clock Styles widget: pick one of the faces. */
+    fun chooseClockStyle() {
+        val cur = prefs.sp.getString(com.nimbus.launcher.ui.widgets.StyleClockWidget.PREF, "stacked")
+        val buttons = com.nimbus.launcher.ui.widgets.StyleClockWidget.STYLES.map { (k, n) ->
+            IosAlert.Button((if (k == cur) "✓  " else "") + n) {
+                prefs.sp.edit().putString(com.nimbus.launcher.ui.widgets.StyleClockWidget.PREF, k).apply(); WidgetRegistry.refreshAll()
+            }
+        } + IosAlert.Button("Cancel", IosAlert.CANCEL)
+        IosAlert.show(this, "Clock Style", "Digits roll in when the minute changes. Two-tone, Rings and Segment use your accent colour.", buttons)
+    }
+
+    /** World Clock widget: type up to four cities. */
+    fun chooseWorldCities() {
+        val W = com.nimbus.launcher.ui.widgets.WorldClockWidget
+        val cur = (prefs.sp.getString(W.PREF, W.DEFAULT) ?: W.DEFAULT).split(',').filter { it.isNotBlank() }.joinToString(", ") { W.cityName(it) }
+        IosAlert.show(this, "World Clock", "Up to four cities, separated by commas (for example London, Dubai, New York, Tokyo).", listOf(
+            IosAlert.Button("Cancel", IosAlert.CANCEL),
+            IosAlert.Button("Save") { text ->
+                val zones = W.parse(text.orEmpty())
+                if (zones.isEmpty()) { toast("Couldn't find those cities"); return@Button }
+                prefs.sp.edit().putString(W.PREF, zones.joinToString(",")).apply()
+                WidgetRegistry.refreshAll()
+                toast(zones.joinToString(", ") { W.cityName(it) })
+            }
+        ), input = cur, inputHint = "London, Tokyo")
+    }
+
+    /** Countdown widget: name it, then pick the date. */
+    fun editCountdown() {
+        val C = com.nimbus.launcher.ui.widgets.CountdownWidget
+        IosAlert.show(this, "Countdown", "What are you counting down to?", listOf(
+            IosAlert.Button("Cancel", IosAlert.CANCEL),
+            IosAlert.Button("Next: Pick Date") { text ->
+                val title = text?.trim().orEmpty().ifEmpty { "My Day" }
+                val cal = java.util.Calendar.getInstance().apply {
+                    val saved = prefs.sp.getLong(C.DATE, 0L)
+                    timeInMillis = if (saved > System.currentTimeMillis()) saved else C.defaultTarget()
+                }
+                android.app.DatePickerDialog(this, { _, y, m, d ->
+                    val t = java.util.Calendar.getInstance().apply { set(y, m, d, 0, 0, 0); set(java.util.Calendar.MILLISECOND, 0) }
+                    prefs.sp.edit().putString(C.TITLE, title).putLong(C.DATE, t.timeInMillis).apply()
+                    WidgetRegistry.refreshAll()
+                }, cal.get(java.util.Calendar.YEAR), cal.get(java.util.Calendar.MONTH), cal.get(java.util.Calendar.DAY_OF_MONTH)).show()
+            }
+        ), input = prefs.sp.getString(C.TITLE, "") ?: "", inputHint = "Birthday, Diwali, Exams…")
     }
 
     fun askWeatherCity() {
@@ -914,6 +1038,11 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
 
     private fun devOptionsOn() = try { android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 } catch (e: Exception) { false }
 
+    /** Apps the user chose to open past their limit or Focus Mode, for this one launch. */
+    private val limitGrace = HashMap<String, Long>()
+    private fun limitPassed(key: String) = (limitGrace[key] ?: 0L) > android.os.SystemClock.elapsedRealtime()
+    private fun passLimit(key: String) { limitGrace[key] = android.os.SystemClock.elapsedRealtime() + 20_000L }
+
     fun launchApp(a: AppInfo, v: View?) {
         // Bank-safe: banking apps block outside accessibility services and Developer options
         if (BuildConfig.GESTURES && !bankPrompted && com.nimbus.launcher.model.PayApps.isPayment(a.pkg, a.label) && SysActions.gestureServiceEnabled(this)) {
@@ -925,6 +1054,23 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
                     com.nimbus.launcher.service.GestureService.turnOff()
                     Exec.main.postDelayed({ launchApp(a, v) }, 600)
                 }
+            ))
+            return
+        }
+        // Daily open limit (from Zpic's focus tools)
+        val limit = prefs.openLimit(a.key)
+        if (limit > 0 && prefs.opensToday(a.key) >= limit && !limitPassed(a.key)) {
+            IosAlert.show(this, "Daily limit reached", "You've opened ${a.label} ${prefs.opensToday(a.key)} times today. Your limit is $limit a day.", listOf(
+                IosAlert.Button("OK", IosAlert.CANCEL),
+                IosAlert.Button("Open Once More") { passLimit(a.key); launchApp(a, v) }
+            ))
+            return
+        }
+        if (prefs.focusMode && (a.key in prefs.mindfulApps || limit > 0) && !limitPassed(a.key)) {
+            IosAlert.show(this, "Stay focused?", "Focus Mode is on, and ${a.label} is one of your distracting apps.", listOf(
+                IosAlert.Button("Stay Focused", IosAlert.CANCEL),
+                IosAlert.Button("Open ${a.label}") { passLimit(a.key); launchApp(a, v) },
+                IosAlert.Button("Turn Focus Off") { toggleFocusMode(); launchApp(a, v) }
             ))
             return
         }
@@ -978,6 +1124,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
                 else -> ActivityOptions.makeScaleUpAnimation(v, r.left.toInt(), r.top.toInt(), r.width().toInt(), r.height().toInt()).toBundle()
             }
         }
+        prefs.countOpen(a.key)
         val wasNew = isNewApp(a)
         try {
             la.startMainActivity(a.component, a.user, bounds, opts)
@@ -1114,6 +1261,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             prefs.mindfulApps = if (mindful) prefs.mindfulApps - a.key else prefs.mindfulApps + a.key
             toast(if (mindful) "${a.label} opens straight away again" else "${a.label} now opens after a short mindful pause")
         }
+        val lim = prefs.openLimit(a.key)
+        entries += MenuEntry(if (lim > 0) "Daily Limit: $lim opens" else "Set Daily Limit", Glyph.HOURGLASS) { chooseOpenLimit(a) }
         val locked = a.key in prefs.lockedApps
         entries += MenuEntry(if (locked) "Remove App Lock" else "Lock with Fingerprint", Glyph.FINGERPRINT) {
             if (locked) authenticate(a.label) { prefs.lockedApps = prefs.lockedApps - a.key; toast("${a.label} unlocked") }
@@ -1135,6 +1284,29 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         if (w.item.kind == Widgets.WEATHER) entries += MenuEntry("Open Weather App", Glyph.CLOUD_SUN) { openWeather() }
         if (w.item.kind == Widgets.SCREENTIME && !SysActions.usageAccessGranted(this)) entries += MenuEntry("Allow Usage Access", Glyph.HOURGLASS) { SysActions.requestUsageAccess(this) }
         if (w.item.kind == Widgets.SCREENTIME) entries += MenuEntry("Open Digital Wellbeing", Glyph.HOURGLASS) { openDigitalWellbeing() }
+        when (w.item.kind) {
+            Widgets.STYLECLOCK -> entries += MenuEntry("Clock Style", Glyph.EDIT) { chooseClockStyle() }
+            Widgets.WORLDCLOCK -> entries += MenuEntry("Choose Cities", Glyph.LOCATION) { chooseWorldCities() }
+            Widgets.COUNTDOWN -> entries += MenuEntry("Set Countdown", Glyph.CALENDAR) { editCountdown() }
+            Widgets.CHECKLIST -> {
+                entries += MenuEntry("Edit Checklist", Glyph.EDIT) { editChecklist() }
+                entries += MenuEntry("Clear Done Items", Glyph.MINUS) {
+                    val C = com.nimbus.launcher.ui.widgets.ChecklistWidget
+                    prefs.sp.edit().putString(C.PREF, C.items(prefs.sp).filter { !it.startsWith("[x] ") }.joinToString("\n")).apply()
+                    WidgetRegistry.refreshAll()
+                }
+            }
+            Widgets.STOPWATCH -> entries += MenuEntry("Reset Stopwatch", Glyph.MINUS) {
+                com.nimbus.launcher.ui.widgets.StopwatchWidget.reset(prefs.sp); WidgetRegistry.refreshAll()
+            }
+            Widgets.GAME -> {
+                entries += MenuEntry("New Game", Glyph.SPARKLE) { com.nimbus.launcher.ui.widgets.GameWidget.clear(); WidgetRegistry.refreshAll() }
+                entries += MenuEntry("Reset Score", Glyph.MINUS) {
+                    prefs.sp.edit().remove("ttt_you").remove("ttt_ai").remove("ttt_draw").apply()
+                    com.nimbus.launcher.ui.widgets.GameWidget.clear(); WidgetRegistry.refreshAll()
+                }
+            }
+        }
         if ((w.item.kind == Widgets.CALENDAR || w.item.kind == Widgets.GLANCE) && checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             entries += MenuEntry("Show My Events", Glyph.CALENDAR) { requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 44) }
         val sizes = Widgets.sizes(w.item.kind).filter { it.first <= profile.cols && it.second <= profile.rows }
@@ -1457,7 +1629,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         val keys = HashSet(dirtyPrefs)
         dirtyPrefs.clear()
         val K = Prefs.K
-        if (K.THEME in keys || K.ACCENT in keys) { app.applyGlobals(); recreate(); return }
+        if (K.THEME in keys || K.ACCENT in keys || "material_you" in keys) { app.applyGlobals(); recreate(); return }
         app.applyGlobals()
         if (keys.any { it in setOf(K.GRID_COLS, K.GRID_ROWS, K.SHOW_LABELS, K.LABEL_SIZE, K.DOCK_ENABLED, K.DOCK_COUNT, K.ICON_SCALE) }) {
             model.normalize(); model.saveLayout(); recomputeProfile(force = true)
@@ -1466,7 +1638,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         if (keys.any { it in setOf(K.WALLPAPER_MODE, K.WALLPAPER_INDEX, K.WALLPAPER_DIM, K.GLASS_BLUR, K.WALLPAPER_VERSION) }) {
             applyWallpaperMode(); loadWallpaper()
         }
-        if (K.REDUCE_TRANSPARENCY in keys || K.WIDGET_STYLE in keys) { applyProfileToViews(); Glass.invalidateAll(); WidgetRegistry.refreshAll() }
+        if (K.REDUCE_TRANSPARENCY in keys || K.WIDGET_STYLE in keys || "dock_shelf" in keys) { applyProfileToViews(); Glass.invalidateAll(); WidgetRegistry.refreshAll() }
         if (keys.any { it in setOf(K.TODAY_ENABLED, K.LIBRARY_ENABLED, K.HIDDEN_APPS, K.BADGE_STYLE, K.LAYOUT_VERSION) }) {
             if (K.HIDDEN_APPS in keys) model.normalize()
             rebindPages(false)
@@ -1570,6 +1742,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
                 IosAlert.show(this, "Home Style 6/6", "How should your Home Screen look? You can change it any time in Settings › Setup & Home Style.", listOf(
                     IosAlert.Button("iPhone (apps and widgets)") { wizardSkipped += "style"; wizardOpen = false; model.resetLayout(); prefs.sp.edit().putString("home_style", "ios").apply(); setupWizard() },
                     IosAlert.Button("Nothing (no app icons)") { wizardSkipped += "style"; wizardOpen = false; model.nothingHome(); prefs.sp.edit().putString("home_style", "nothing").apply(); setupWizard() },
+                    IosAlert.Button("Pixel (clean, Material You)") { wizardSkipped += "style"; wizardOpen = false; applyPixelStyle(); setupWizard() },
                     IosAlert.Button("Clean (widgets only)") { wizardSkipped += "style"; wizardOpen = false; model.cleanHome(BuildConfig.GESTURES); prefs.sp.edit().putString("home_style", "clean").apply(); setupWizard() },
                     IosAlert.Button("Keep current", IosAlert.CANCEL) { wizardSkipped += "style"; wizardOpen = false; setupWizard() }
                 ))

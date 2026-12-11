@@ -57,6 +57,13 @@ object Widgets {
     const val MAIL = "mail"
     const val SPACER = "spacer"
     const val ANDROID = "android"
+    // v3.0 Advanced widgets
+    const val STYLECLOCK = "styleclock"
+    const val STOPWATCH = "stopwatch"
+    const val WORLDCLOCK = "worldclock"
+    const val COUNTDOWN = "countdown"
+    const val GAME = "game"
+    const val CHECKLIST = "checklist"
 
     /** Sizes (columns x rows) a widget can be resized to from its long-press menu. */
     fun sizes(kind: String): List<Pair<Int, Int>> = when (kind) {
@@ -72,6 +79,9 @@ object Widgets {
         SUGGESTIONS -> listOf(4 to 1, 4 to 2, 4 to 4)
         ANDROID -> listOf(2 to 1, 4 to 1, 2 to 2, 4 to 2, 4 to 3, 4 to 4)
         CLOCK -> listOf(2 to 2)
+        STYLECLOCK, STOPWATCH, WORLDCLOCK, COUNTDOWN -> listOf(2 to 2, 4 to 1, 4 to 2)
+        GAME -> listOf(2 to 2, 4 to 2)
+        CHECKLIST -> listOf(2 to 2, 4 to 2, 4 to 3, 4 to 4)
         TIME -> listOf(4 to 2)
         else -> listOf(2 to 2, 4 to 2)
     }
@@ -108,6 +118,12 @@ object Widgets {
         NOTIFS -> "Notifications"
         MAIL -> "Mail"
         SPACER -> "Empty Space"
+        STYLECLOCK -> "Clock Styles"
+        STOPWATCH -> "Stopwatch"
+        WORLDCLOCK -> "World Clock"
+        COUNTDOWN -> "Countdown"
+        GAME -> "Noughts & Crosses"
+        CHECKLIST -> "Checklist"
         else -> "Widget"
     }
 }

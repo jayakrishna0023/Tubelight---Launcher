@@ -37,6 +37,18 @@ object Glass {
     var reduceTransparency = false
     var systemWallpaper = false
     var solidWidgets = false
+    /** Pixel / Material You widgets: solid tonal surfaces tinted with the accent (wallpaper) colour. */
+    var materialWidgets = false
+    /** Pixel style has no dock shelf, just icons on the wallpaper. */
+    var dockShelf = true
+
+    /** Material 3 "surface container" tinted 10% toward the accent. */
+    val tonalSurface: Int get() {
+        val base = if (Palette.dark) 0xFF211F26.toInt() else 0xFFF3EDF7.toInt()
+        val a = Palette.accent
+        fun mix(sh: Int) = (((base shr sh) and 0xFF) * 0.88f + ((a shr sh) and 0xFF) * 0.12f).toInt() shl sh
+        return 0xFF000000.toInt() or mix(16) or mix(8) or mix(0)
+    }
     /** True when the wallpaper is bright: glass content uses dark text. */
     var lightContent = false
         private set
@@ -82,8 +94,8 @@ object Glass {
     val contentColor2: Int get() = if (lightContent && !Palette.dark) 0x99111111.toInt() else 0xB3FFFFFF.toInt()
 
     /** Text color for widget content (solid widgets follow the light/dark theme). */
-    val widgetText: Int get() = if (solidWidgets) Palette.text else contentColor
-    val widgetText2: Int get() = if (solidWidgets) Palette.text2 else contentColor2
+    val widgetText: Int get() = if (solidWidgets || materialWidgets) Palette.text else contentColor
+    val widgetText2: Int get() = if (solidWidgets || materialWidgets) Palette.text2 else contentColor2
 
     private fun tintFor(kind: Kind): Int {
         val light = lightContent && !Palette.dark
@@ -109,8 +121,9 @@ object Glass {
     }
 
     fun draw(c: Canvas, v: View, l: Float, t: Float, r: Float, b: Float, radius: Float, kind: Kind, path: Path? = null) {
-        if (kind == Kind.WIDGET && solidWidgets) {
-            tintPaint.color = Palette.cell
+        if (kind == Kind.DOCK && !dockShelf) return
+        if (kind == Kind.WIDGET && (solidWidgets || materialWidgets)) {
+            tintPaint.color = if (materialWidgets) tonalSurface else Palette.cell
             rf.set(l, t, r, b)
             if (path != null) c.drawPath(path, tintPaint) else c.drawRoundRect(rf, radius, radius, tintPaint)
             return

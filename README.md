@@ -4,10 +4,43 @@ Original design inspired by iOS 26 "Liquid Glass"; no Apple assets are used. And
 
 | File | Install from | What's different |
 |---|---|---|
-| `TubelightLauncher-Full-v2.9.1.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
-| `TubelightLauncher-v2.9.1.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
+| `TubelightLauncher-Full-v3.0.0.apk` (**recommended**, installed on your phone over USB) | A PC over USB (`adb install -r`) | Everything: also the **Dynamic Island**, Music widget controls, red badges, double-tap lock, Screenshot, Recents |
+| `TubelightLauncher-v3.0.0.apk` (standard) | WhatsApp, Drive, Files | Everything except the features above |
 
 **Why two files:** In India, Google Play Protect blocks apps installed from WhatsApp, a browser or a file manager if they contain a **notification listener** or **accessibility service**. v1.0 had both and v1.1 still had the notification listener, so both showed "App not installed". The standard edition contains neither. Installing from a PC over USB isn't covered by that rule, so the Full edition can include them. Both editions use the same package and key, so either one updates the other and keeps your home screen.
+
+### v3.0.0: Advanced: Pixel style, new widgets, new gestures, Focus
+Ideas from [Zpic Launcher](https://github.com/SAKTHIVEL280/zpic-launcher), Pixel Launcher and PixelOS.
+
+> **Signing note:** the v3.0.0 APKs in `releases/` were built on a PC that doesn't have the Tubelight release key, so they **can't update** a phone running v2.9.x ("App not installed"). To switch over, back up first (Settings › Backup & Restore), uninstall, install v3.0.0, then restore. A build with the original key (`keystore.properties`, see v2.2.0) updates in place.
+
+- **Pixel style** (Settings › Setup & Home Style, also offered on first launch): a calm Home Screen like Pixel and Zpic.
+  - At a Glance on the wallpaper, then empty space, one row of your most-used apps and the Google search bar.
+  - A dock with no shelf, round icons and no names under widgets.
+  - Every other app stays in the App Library (swipe up).
+- **Material You:**
+  - **Appearance › Match Wallpaper Colours:** the accent follows your wallpaper's Material You colour.
+  - **Widgets › Material You (Pixel):** tonal widget cards in those colours.
+  - **Dock › Dock Background:** turn the shelf behind the dock off.
+- **New widgets** (Add Widget, hold a widget for its options):
+  - **Clock Styles:** nine faces. Stacked, Bold, Two-tone, Editorial, In Words ("quarter to nine"), Segment, Rings, Flip Cards and Minimal Analog. Digits roll in when the minute changes.
+  - **Stopwatch:** Start, Pause, Lap and Reset. It keeps counting while you're in other apps, even after Tubelight restarts.
+  - **World Clock:** up to four cities with day/night dials. Hold › Choose Cities and type "London, Dubai, Tokyo".
+  - **Countdown:** days until a date you pick, with a dot for each week left.
+  - **Checklist:** tap an item to tick it off. Done items move to the bottom; hold › Clear Done Items.
+  - **Noughts & Crosses:** a quick game against Tubelight, with a running score.
+- **New gestures** (Settings › Gestures):
+  - **Pinch In** edits the Home Screen.
+  - **Pinch Out** opens Add Widget.
+  - **Two-finger swipe up** opens Control Center.
+  - **Two-finger swipe down** opens the Notification Centre.
+  - Each one can open any action or app.
+- **New gesture actions:** Add Widget, Camera, Torch, Assistant, Voice Search and Focus Mode on/off.
+- **Focus** (Settings › Mindful Pause & Focus):
+  - **Daily limits:** hold an app › Set Daily Limit (1–20 opens a day). After the limit it asks first, with "Open Once More".
+  - **Focus Mode:** apps with a Mindful Pause or a daily limit ask "Stay focused?" before opening.
+- **Three more page effects:** Carousel, Parallax and Swing (16 in total).
+- **Building:** `./gradlew assembleStandardDebug -PsideBySide` installs a test copy (`com.nimbus.launcher.preview`) next to your real Tubelight.
 
 ### v2.9.1: bank-safe mode
 Bank and UPI apps (YONO SBI, iMobile, Paytm...) refuse to open while an accessibility service from outside the Play Store is on, or while Developer options are on.

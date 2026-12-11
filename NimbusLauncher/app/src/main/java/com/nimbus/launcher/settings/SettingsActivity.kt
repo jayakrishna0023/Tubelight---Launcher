@@ -145,7 +145,7 @@ class SettingsActivity : Activity() {
         "home" -> "Home Screen"; "dock" -> "Dock"; "icons" -> "App Icons"; "wallpaper" -> "Wallpaper"
         "appearance" -> "Appearance"; "gestures" -> "Gestures"; "today" -> "Today View"; "library" -> "App Library"
         "search" -> "Search"; "badges" -> "Notification Badges"; "hidden" -> "Hidden Apps"; "performance" -> "Performance"
-        "backup" -> "Backup & Restore"; "about" -> "About"; "effects" -> "Page Transition"; "applock" -> "App Lock"; "island" -> "Dynamic Island"; "shortcuts" -> "Shortcut Apps"; "modes" -> "Modes & Automation"; "musicapp" -> "Music App"; "payapp" -> "Payment App"; "mindful" -> "Mindful Pause"; "setup" -> "Setup & Home Style"; "keepalive" -> "Keep Tubelight Running"
+        "backup" -> "Backup & Restore"; "about" -> "About"; "effects" -> "Page Transition"; "applock" -> "App Lock"; "island" -> "Dynamic Island"; "shortcuts" -> "Shortcut Apps"; "modes" -> "Modes & Automation"; "musicapp" -> "Music App"; "payapp" -> "Payment App"; "mindful" -> "Mindful Pause & Focus"; "setup" -> "Setup & Home Style"; "keepalive" -> "Keep Tubelight Running"
         else -> if (id.startsWith("gesture:")) gestureTitle(id.removePrefix("gesture:")) else "Settings"
     }
 
@@ -217,7 +217,7 @@ class SettingsActivity : Activity() {
         ui.row(g3, Glyph.BELL, Palette.red, "Notification Badges", if (SysActions.notificationAccessGranted(this)) "On" else "Off") { push("badges") }
         ui.row(g3, Glyph.EYE_OFF, Palette.graphite, "Hidden Apps", prefs.hiddenApps.size.toString()) { push("hidden") }
         ui.row(g3, Glyph.FINGERPRINT, Palette.green, "App Lock", prefs.lockedApps.size.toString()) { push("applock") }
-        ui.row(g3, Glyph.HOURGLASS, Palette.indigo, "Mindful Pause", if (prefs.mindfulApps.isEmpty()) "Off" else prefs.mindfulApps.size.toString()) { push("mindful") }
+        ui.row(g3, Glyph.HOURGLASS, Palette.indigo, "Mindful Pause & Focus", if (prefs.focusMode) "Focus on" else if (prefs.mindfulApps.isEmpty()) "Off" else prefs.mindfulApps.size.toString()) { push("mindful") }
 
         val g4 = ui.group(col)
         ui.row(g4, Glyph.SPEED, Palette.green, "Performance", animLabel(prefs.animSpeed)) { push("performance") }
@@ -315,6 +315,7 @@ class SettingsActivity : Activity() {
         val (sv, col) = ui.page()
         val g = ui.group(col)
         ui.switchRow(g, Glyph.DOCK, Palette.indigo, "Show Dock", prefs.dockEnabled) { prefs.dockEnabled = it }
+        ui.switchRow(g, Glyph.DOCK, Palette.gray, "Dock Background", prefs.sp.getBoolean("dock_shelf", true), "Off: icons sit on the wallpaper, like Pixel.") { prefs.sp.edit().putBoolean("dock_shelf", it).apply() }
         ui.header(col, "Icons in dock")
         val g2 = ui.group(col, topGap = false)
         val seg = IosSegmented(this, listOf("4", "5"))
@@ -436,9 +437,14 @@ class SettingsActivity : Activity() {
         }
         val g2 = ui.group(col, "Accent color")
         ui.custom(g2, ColorDots(Palette.accentChoices.map { it.second }, prefs.accent) { prefs.accent = it; app.applyGlobals(); recreate() })
+        val gy = ui.group(col)
+        ui.switchRow(gy, Glyph.SPARKLE, Palette.purple, "Match Wallpaper Colours", prefs.materialYou, "Material You: the accent follows your wallpaper, like Pixel and PixelOS.") {
+            prefs.materialYou = it; app.applyGlobals(); recreate()
+        }
         val g3 = ui.group(col, "Widgets")
         ui.checkRow(g3, "Liquid Glass", prefs.widgetStyle == "glass") { prefs.widgetStyle = "glass"; refresh() }
         ui.checkRow(g3, "Solid", prefs.widgetStyle == "solid") { prefs.widgetStyle = "solid"; refresh() }
+        ui.checkRow(g3, "Material You (Pixel)", prefs.widgetStyle == "material") { prefs.widgetStyle = "material"; refresh() }
         val g4 = ui.group(col)
         ui.switchRow(g4, Glyph.EYE, Palette.gray, "Reduce Transparency", prefs.reduceTransparency, "Solid panels instead of blur. Saves a little battery.") { prefs.reduceTransparency = it }
         return sv
@@ -451,12 +457,18 @@ class SettingsActivity : Activity() {
         Prefs.K.G_SWIPE_LEFT to "Swipe Left",
         Prefs.K.G_SWIPE_RIGHT to "Swipe Right",
         Prefs.K.G_SWIPE_UP to "Swipe Up",
-        Prefs.K.G_DOUBLE_TAP to "Double Tap"
+        Prefs.K.G_DOUBLE_TAP to "Double Tap",
+        Prefs.K.G_PINCH_IN to "Pinch In",
+        Prefs.K.G_PINCH_OUT to "Pinch Out (spread)",
+        Prefs.K.G_TWO_UP to "Two-Finger Swipe Up",
+        Prefs.K.G_TWO_DOWN to "Two-Finger Swipe Down"
     )
     private val actions = listOf(
         "notifications" to "realme Notifications", "quicksettings" to "realme Quick Settings", "spotlight" to "Spotlight Search", "control" to "Tubelight Control Center", "notifcenter" to "Tubelight Notification Centre",
         "library" to "App Library", "today" to "Today View",
         "lock" to "Lock Screen", "recents" to "Recent Apps", "edit" to "Edit Home Screen", "pie" to "Pie Menu (favourite apps)",
+        "widgets" to "Add Widget", "camera" to "Camera", "torch" to "Torch", "assistant" to "Assistant", "voice" to "Voice Search",
+        "focus" to "Focus Mode On/Off",
         "care" to "Device Care", "settings" to "Tubelight Settings", "none" to "Nothing"
     )
 
@@ -473,6 +485,10 @@ class SettingsActivity : Activity() {
         Prefs.K.G_SWIPE_DOWN_LEFT -> "notifications"
         Prefs.K.G_SWIPE_LEFT -> "pkg:com.whatsapp"
         Prefs.K.G_SWIPE_RIGHT -> "pkg:com.android.chrome"
+        Prefs.K.G_PINCH_IN -> "edit"
+        Prefs.K.G_PINCH_OUT -> "widgets"
+        Prefs.K.G_TWO_UP -> "control"
+        Prefs.K.G_TWO_DOWN -> "notifcenter"
         else -> if (BuildConfig.GESTURES) "lock" else "none"
     }
 
@@ -598,7 +614,8 @@ class SettingsActivity : Activity() {
 
     private val effects = listOf(
         "slide" to "Slide (iOS)", "cube" to "Cube", "depth" to "Depth", "zoom" to "Zoom", "rotate" to "Rotate", "fade" to "Fade",
-        "roll" to "Roll", "flip" to "Flip", "tilt" to "Tilt", "card" to "Cards", "stack" to "Stack", "accordion" to "Accordion", "wave" to "Wave"
+        "roll" to "Roll", "flip" to "Flip", "tilt" to "Tilt", "card" to "Cards", "stack" to "Stack", "accordion" to "Accordion", "wave" to "Wave",
+        "carousel" to "Carousel", "parallax" to "Parallax", "swing" to "Swing"
     )
     private fun effectLabel(e: String) = effects.firstOrNull { it.first == e }?.second?.substringBefore(" (") ?: "Slide"
 
@@ -634,6 +651,17 @@ class SettingsActivity : Activity() {
         }
         ui.checkRow(g, "iPhone style", style == "ios", subtitle = "Your apps on pages with widgets and the dock") {
             apply("ios", "iPhone style", "Your apps go back on the Home Screen pages, like an iPhone. Widgets you added are removed.") { app.model.resetLayout() }
+        }
+        ui.checkRow(g, "Pixel style", style == "pixel", subtitle = "Clean like Pixel & Zpic: At a Glance, search bar, Material You, circle icons") {
+            IosAlert.show(this, "Pixel style?", "A calm Pixel-style Home Screen: At a Glance on the wallpaper, one row of your most-used apps, the search bar and a shelf-less dock. Icons turn round and colours follow your wallpaper (Material You). Other apps stay in the App Library (swipe up).", listOf(
+                IosAlert.Button("Cancel", IosAlert.CANCEL),
+                IosAlert.Button("Apply") {
+                    if (app.model.apps.isEmpty()) { toast("Still loading your apps, try again in a moment"); return@Button }
+                    prefs.iconShape = "circle"; prefs.widgetStyle = "material"; prefs.materialYou = true; prefs.showLabels = true; prefs.pageEffect = "slide"
+                    prefs.sp.edit().putBoolean("dock_shelf", false).putString("home_style", "pixel").apply()
+                    app.model.pixelHome(); app.applyGlobals(); bump(); toast("Pixel style applied"); recreate()
+                }
+            ))
         }
         ui.checkRow(g, "Nothing style", style == "nothing", subtitle = "No app icons: dot clock, Smart Stack, shortcuts, toggles, modes") {
             apply("nothing", "Nothing style", "Two clean pages with no app icons. Every app stays in the App Library (swipe up).") { app.model.nothingHome() }
@@ -676,6 +704,16 @@ class SettingsActivity : Activity() {
 
     private fun mindfulPage(): View {
         val (sv, col) = ui.page()
+        val gf = ui.group(col, "Focus")
+        ui.switchRow(gf, Glyph.HOURGLASS, Palette.indigo, "Focus Mode", prefs.focusMode, "Apps below, and apps with a daily limit, ask \"Stay focused?\" before opening.") { prefs.focusMode = it }
+        val limited = prefs.limitedApps().mapNotNull { app.model.app(it) }
+        if (limited.isNotEmpty()) {
+            val gl = ui.group(col, "Daily limits")
+            for (a in limited) ui.row(gl, null, 0, a.label, "${prefs.opensToday(a.key)} of ${prefs.openLimit(a.key)} today", bitmap = app.model.icon(a.key)) {
+                prefs.setOpenLimit(a.key, 0); toast("${a.label}: limit removed"); refresh()
+            }
+            ui.footer(col, "Tap an app to remove its limit. Set a limit from the app's long-press menu › Set Daily Limit.")
+        }
         ui.footer(col, "Before these apps open, Tubelight shows a few calm seconds with a breathing circle and how long you've used the app today. \"Not now\" closes it; after 5 seconds you can still open the app, and it opens straight away for the next 10 minutes.")
         val chosen = prefs.mindfulApps
         val suggested = listOf("com.instagram.android", "com.snapchat.android", "com.google.android.youtube", "com.facebook.katana", "com.twitter.android",

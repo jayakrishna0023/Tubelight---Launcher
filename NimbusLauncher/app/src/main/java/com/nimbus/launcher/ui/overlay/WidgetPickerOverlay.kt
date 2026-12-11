@@ -55,6 +55,10 @@ class WidgetPickerOverlay(L: Launcher) : Overlay(L) {
         val strips = HashMap<Int, LinearLayout>()
         val unit = 128.dp
         val builtins = listOf(
+            // New in 3.0
+            Triple(Widgets.STYLECLOCK, 2, 2), Triple(Widgets.STOPWATCH, 2, 2), Triple(Widgets.WORLDCLOCK, 2, 2), Triple(Widgets.COUNTDOWN, 2, 2), Triple(Widgets.GAME, 2, 2), Triple(Widgets.CHECKLIST, 2, 2),
+            Triple(Widgets.STYLECLOCK, 4, 2), Triple(Widgets.STOPWATCH, 4, 2), Triple(Widgets.WORLDCLOCK, 4, 2), Triple(Widgets.COUNTDOWN, 4, 2), Triple(Widgets.GAME, 4, 2), Triple(Widgets.CHECKLIST, 4, 2),
+            Triple(Widgets.STYLECLOCK, 4, 1), Triple(Widgets.STOPWATCH, 4, 1), Triple(Widgets.WORLDCLOCK, 4, 1), Triple(Widgets.COUNTDOWN, 4, 1),
             Triple(Widgets.SPACER, 4, 1), Triple(Widgets.PAY, 2, 2), Triple(Widgets.FOOD, 2, 2),
             Triple(Widgets.FOOD, 4, 1), Triple(Widgets.FOOD, 4, 2), Triple(Widgets.GLANCE, 4, 1), Triple(Widgets.GLANCE, 4, 2),
             Triple(Widgets.NOTIFS, 2, 2), Triple(Widgets.NOTIFS, 4, 2), Triple(Widgets.MAIL, 4, 2),

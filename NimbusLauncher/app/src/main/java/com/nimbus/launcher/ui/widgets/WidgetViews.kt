@@ -69,6 +69,12 @@ object WidgetRegistry {
         Widgets.NOTIFS -> NotificationsWidget(L)
         Widgets.MAIL -> MailWidget(L)
         Widgets.SPACER -> SpacerWidget(L)
+        Widgets.STYLECLOCK -> StyleClockWidget(L)
+        Widgets.STOPWATCH -> StopwatchWidget(L)
+        Widgets.WORLDCLOCK -> WorldClockWidget(L)
+        Widgets.COUNTDOWN -> CountdownWidget(L)
+        Widgets.GAME -> GameWidget(L)
+        Widgets.CHECKLIST -> ChecklistWidget(L)
         else -> null
     }
 }

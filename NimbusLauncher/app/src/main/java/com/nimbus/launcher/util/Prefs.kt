@@ -109,6 +109,39 @@ class Prefs(context: Context) {
     var gSwipeDownLeft by str(K.G_SWIPE_DOWN_LEFT, "notifications")
     var gSwipeUp by str(K.G_SWIPE_UP, "library")
     var gDoubleTap by str(K.G_DOUBLE_TAP, if (com.nimbus.launcher.BuildConfig.GESTURES) "lock" else "none")
+    /** v3.0 gestures (from Zpic): pinch in / out and two-finger swipes. */
+    var gPinchIn by str(K.G_PINCH_IN, "edit")
+    var gPinchOut by str(K.G_PINCH_OUT, "widgets")
+    var gTwoUp by str(K.G_TWO_UP, "control")
+    var gTwoDown by str(K.G_TWO_DOWN, "notifcenter")
+
+    // Focus (v3.0)
+    /** Focus Mode: apps with a Mindful Pause or daily limit need an extra confirmation. */
+    var focusMode by bool("focus_mode", false)
+    /** Follow the wallpaper's Material You colour instead of a fixed accent. */
+    var materialYou by bool("material_you", false)
+
+    /** Daily open limits (app key -> opens per day). */
+    fun openLimit(key: String): Int = try { JSONObject(sp.getString("open_limits", "{}") ?: "{}").optInt(key, 0) } catch (e: Exception) { 0 }
+    fun setOpenLimit(key: String, n: Int) {
+        val o = try { JSONObject(sp.getString("open_limits", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+        if (n <= 0) o.remove(key) else o.put(key, n)
+        sp.edit().putString("open_limits", o.toString()).apply()
+    }
+    fun limitedApps(): Set<String> = try { JSONObject(sp.getString("open_limits", "{}") ?: "{}").keys().asSequence().toSet() } catch (e: Exception) { emptySet() }
+
+    /** Opens through Tubelight today (resets at midnight). */
+    fun opensToday(key: String): Int {
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        if (sp.getString("opens_day", "") != day) return 0
+        return try { JSONObject(sp.getString("opens_today", "{}") ?: "{}").optInt(key, 0) } catch (e: Exception) { 0 }
+    }
+    fun countOpen(key: String) {
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        val o = if (sp.getString("opens_day", "") == day) try { JSONObject(sp.getString("opens_today", "{}") ?: "{}") } catch (e: Exception) { JSONObject() } else JSONObject()
+        o.put(key, o.optInt(key, 0) + 1)
+        sp.edit().putString("opens_day", day).putString("opens_today", o.toString()).apply()
+    }
 
     // Pages
     var todayEnabled by bool(K.TODAY_ENABLED, true)
@@ -225,6 +258,10 @@ class Prefs(context: Context) {
         const val G_SWIPE_DOWN_RIGHT = "g_swipe_down_right"
         const val G_SWIPE_UP = "g_swipe_up"
         const val G_DOUBLE_TAP = "g_double_tap"
+        const val G_PINCH_IN = "g_pinch_in"
+        const val G_PINCH_OUT = "g_pinch_out"
+        const val G_TWO_UP = "g_two_up"
+        const val G_TWO_DOWN = "g_two_down"
         const val TODAY_ENABLED = "today_enabled"
         const val TODAY_CARDS = "today_cards"
         const val LIBRARY_ENABLED = "library_enabled"
