@@ -235,6 +235,37 @@ class LauncherModel(private val app: NimbusApp) {
         ensureDock()
     }
 
+    /**
+     * Pixel / Zpic-style Home Screen: At a Glance, empty space, a row of your most-used apps and the
+     * search bar on one page. Everything else lives in the App Library (swipe up), as on a Pixel.
+     */
+    fun pixelHome(): Boolean {
+        // The app list loads in the background; building now would leave the page and dock empty
+        if (apps.isEmpty()) return false
+        val cols = app.prefs.gridCols
+        val rows = app.prefs.gridRows
+        val wide = minOf(4, cols)
+        val dockKeys = layout.dock.filterIsInstance<AppItem>().map { it.key }.toSet()
+        val pool = visibleApps.filter { !it.isWork && it.key !in dockKeys && it.pkg != app.packageName }
+        val preferred = listOf("com.google.android.apps.photos", "com.google.android.gm", "com.android.vending", "com.google.android.youtube",
+            "com.whatsapp", "com.google.android.apps.maps", "com.google.android.calendar", "com.instagram.android")
+        val favs = (stats.top(pool, cols) + preferred.mapNotNull { p -> pool.firstOrNull { it.pkg == p } } + pool)
+            .distinctBy { it.key }.take(cols)
+        val page = mutableListOf<Item>(WidgetItem(Ids.next(), Widgets.GLANCE, wide, if (rows >= 6) 2 else 1))
+        val gap = (rows - (if (rows >= 6) 2 else 1) - 2).coerceIn(0, 4)
+        if (gap > 0) page += WidgetItem(Ids.next(), Widgets.SPACER, wide, gap)
+        favs.forEach { page += AppItem(Ids.next(), it.key) }
+        page += WidgetItem(Ids.next(), Widgets.SEARCH, wide, 1)
+        layout.pages.clear()
+        layout.pages.add(page)
+        app.prefs.newAppsToHome = false
+        normalize()
+        saveLayout()
+        notifyChanged(LAYOUT)
+        ensureDock()
+        return true
+    }
+
     /** Puts a widget at the top of the first Home Screen page (from Settings, even when the layout is locked). */
     fun addWidgetToTop(kind: String, sx: Int, sy: Int) {
         if (layout.pages.isEmpty()) layout.pages.add(mutableListOf())

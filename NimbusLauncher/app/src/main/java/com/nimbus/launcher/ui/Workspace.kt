@@ -219,6 +219,28 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
                     c.translationY = kotlin.math.sin(a * Math.PI).toFloat() * 36f.dp
                     c.rotation = 6f * off
                 }
+                // "Carousel" (Zpic): pages ride a 3D carousel, the side ones turned and set back
+                "carousel" -> {
+                    c.cameraDistance = w * 10f
+                    c.pivotX = w / 2f; c.pivotY = h / 2f
+                    c.rotationY = -55f * off
+                    c.translationX = -off * w * 0.25f
+                    val s = 1f - 0.25f * a
+                    c.scaleX = s; c.scaleY = s
+                    c.alpha = 1f - 0.35f * a
+                }
+                // "Parallax": the incoming page moves at half speed beneath the outgoing one
+                "parallax" -> {
+                    if (off > 0) { c.translationX = -off * w * 0.5f; c.alpha = 1f - 0.4f * a } else resetPage(c)
+                }
+                // "Swing": pages hang from their top edge and swing in
+                "swing" -> {
+                    c.cameraDistance = w * 10f
+                    c.pivotX = w / 2f; c.pivotY = 0f
+                    c.rotationX = 0f
+                    c.rotation = 12f * off
+                    c.translationY = 24f.dp * a
+                }
                 // realme "Card": pages shrink into cards and slide together
                 "card" -> {
                     val k = (a * 3f).coerceAtMost(1f)
@@ -234,8 +256,22 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
     // ---------------------------------------------------------------- pinch-in to edit (realme gesture)
 
     private var pinchScale = 1f
+    /** Unclamped pinch scale and the two-finger centre, to tell pinch in / out from two-finger swipes. */
+    private var rawScale = 1f
+    private var twoStartY = Float.NaN
+    private var twoLastY = 0f
+
+    private fun twoFingerY(ev: MotionEvent): Float =
+        if (ev.pointerCount >= 2) (ev.getY(0) + ev.getY(1)) / 2f else ev.getY(0)
+
+    private fun startTwoFinger(ev: MotionEvent) {
+        pinchScale = 1f; rawScale = 1f
+        twoStartY = twoFingerY(ev); twoLastY = twoStartY
+    }
+
     private val scaleDetector = android.view.ScaleGestureDetector(L, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
         override fun onScale(d: android.view.ScaleGestureDetector): Boolean {
+            rawScale *= d.scaleFactor
             pinchScale = (pinchScale * d.scaleFactor).coerceIn(0.5f, 1.2f)
             val s = (0.86f + 0.14f * ((pinchScale - 0.5f) / 0.5f)).coerceIn(0.86f, 1f)
             getChildAt(currentPage)?.let { it.scaleX = s; it.scaleY = s }
@@ -244,9 +280,25 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
     })
 
     private fun endPinch() {
-        getChildAt(currentPage)?.animate()?.scaleX(1f)?.scaleY(1f)?.setDuration(Anim.d(220))?.start()
-        if (pinchScale < 0.8f) L.onPinchIn()
-        pinchScale = 1f
+        getChildAt(currentPage)?.animate()?.scaleX(1f)?.scaleY(1f)?.translationY(0f)?.setDuration(Anim.d(220))?.start()
+        val dy = if (twoStartY.isNaN()) 0f else twoLastY - twoStartY
+        when {
+            rawScale < 0.8f -> L.onPinchIn()
+            rawScale > 1.3f -> L.onPinchOut()
+            // Fingers moved together without spreading: a two-finger swipe
+            dy < -80.dp && rawScale in 0.85f..1.18f -> L.onTwoFingerSwipe(up = true)
+            dy > 80.dp && rawScale in 0.85f..1.18f -> L.onTwoFingerSwipe(up = false)
+        }
+        pinchScale = 1f; rawScale = 1f; twoStartY = Float.NaN
+    }
+
+    private fun trackTwoFinger(ev: MotionEvent) {
+        if (ev.pointerCount >= 2 && ev.actionMasked == MotionEvent.ACTION_MOVE) {
+            if (twoStartY.isNaN()) twoStartY = twoFingerY(ev)
+            twoLastY = twoFingerY(ev)
+            // The page follows the fingers a little, so you can feel the swipe
+            if (rawScale in 0.85f..1.18f) getChildAt(currentPage)?.translationY = ((twoLastY - twoStartY) * 0.25f).coerceIn(-40f.dp, 40f.dp)
+        }
     }
 
     // ------------------------------------------------------------------ touch
@@ -295,7 +347,7 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
     override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN && isHomePage(currentPage) && !L.editMode && mode != PAGING) {
             mode = PINCH
-            pinchScale = 1f
+            startTwoFinger(ev)
             removeCallbacks(longPressRunnable)
             scaleDetector.onTouchEvent(ev)
             return true
@@ -335,11 +387,12 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         if (ev.actionMasked == MotionEvent.ACTION_POINTER_DOWN && mode == NONE && isHomePage(currentPage) && !L.editMode) {
             mode = PINCH
-            pinchScale = 1f
+            startTwoFinger(ev)
             removeCallbacks(longPressRunnable)
         }
         if (mode == PINCH) {
             scaleDetector.onTouchEvent(ev)
+            trackTwoFinger(ev)
             if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
                 endPinch()
                 mode = NONE

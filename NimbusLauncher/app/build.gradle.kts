@@ -13,8 +13,8 @@ android {
         // Realme Narzo 50 Pro 5G ships with Android 12 (API 31), upgradable to Android 13.
         minSdk = 31
         targetSdk = 35
-        versionCode = 29
-        versionName = "2.9.3"
+        versionCode = 30
+        versionName = "3.0.0"
     }
 
     // "standard": installable from WhatsApp / Files (no accessibility service, which Google Play Protect's
@@ -65,6 +65,8 @@ android {
         }
         debug {
             signingConfig = signingConfigs.getByName("release")
+            // ./gradlew assembleStandardDebug -PsideBySide installs next to an existing Tubelight (for testing)
+            if (project.hasProperty("sideBySide")) applicationIdSuffix = ".preview"
         }
     }
 

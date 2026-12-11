@@ -82,7 +82,8 @@ class WidgetContainer(private val L: Launcher, var item: WidgetItem) : ViewGroup
                 setBackgroundColor(0x33000000)
             }
         }
-        label = Widgets.title(item.kind)
+        // Pixel style (and see-through widgets) have no name under them, like Pixel Launcher
+        label = if (Glass.materialWidgets || item.kind == Widgets.GLANCE || item.kind == Widgets.SPACER || item.kind == Widgets.SEARCH) "" else Widgets.title(item.kind)
         return WidgetRegistry.create(L, item.kind) ?: View(L)
     }
 

@@ -33,8 +33,11 @@ class NimbusApp : Application() {
 
     /** Pushes preferences into process-wide singletons (theme, timing). */
     fun applyGlobals() {
-        Palette.accent = prefs.accent
         Palette.dark = isDarkTheme(this)
+        // Material You: take the accent from the wallpaper-derived system palette (Android 12+)
+        Palette.accent = if (prefs.materialYou) try {
+            getColor(if (Palette.dark) android.R.color.system_accent1_300 else android.R.color.system_accent1_600)
+        } catch (e: Exception) { prefs.accent } else prefs.accent
         Anim.speed = prefs.animMultiplier
         Anim.reduceMotion = prefs.reduceMotion
     }
