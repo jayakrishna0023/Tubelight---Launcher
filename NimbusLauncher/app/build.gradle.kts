@@ -79,9 +79,17 @@ android {
         buildConfig = true
     }
 
+    testOptions { unitTests.isReturnDefaultValues = true }
+
     packaging {
         resources.excludes += "/META-INF/*"
     }
+}
+
+dependencies {
+    // Tests only: nothing here ends up in the app
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
 
 kotlin {

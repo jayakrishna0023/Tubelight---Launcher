@@ -199,6 +199,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         WidgetRegistry.refreshAll()
         today?.refresh()
         applyRefreshRate()
+        notch?.start()
         refreshBadges()
         invalidateDynamicIcons()
         updateTiltSensor(true)
@@ -242,6 +243,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     override fun onStop() {
         super.onStop()
         wallFx?.stop()
+        notch?.stop()
         stopped = true
         exitReach(animate = false)
         if (bound && workspace.isHomePage(workspace.currentPage)) prefs.sp.edit().putInt("last_home_page", workspace.currentPage - workspace.homeStart).apply()
@@ -318,6 +320,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         editBar = buildEditBar()
         home.addView(editBar, FrameLayout.LayoutParams(MATCH, 36.dp))
         editBar.visibility = View.GONE
+        notch = com.nimbus.launcher.island.HomeNotch(this)
+        home.addView(notch, FrameLayout.LayoutParams(MATCH, MATCH))
         overlayLayer = FrameLayout(this)
         root.addView(overlayLayer, FrameLayout.LayoutParams(MATCH, MATCH))
         blur = BlurController(home, wallBlurView)
@@ -791,9 +795,13 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             "voice" -> startVoiceSearch()
             "torch" -> toggleTorch()
             "focus" -> toggleFocusMode()
+            "paylog" -> safeStart(com.nimbus.launcher.money.Money.addIntent(this))
+            "money" -> safeStart(com.nimbus.launcher.money.Money.openIntent(this))
+            "scanpay" -> com.nimbus.launcher.model.PayApps.scanAndPay(this)
         }
     }
 
+    private var notch: com.nimbus.launcher.island.HomeNotch? = null
     private var torchOn = false
 
     /** Torch on/off from a gesture. */
@@ -1309,6 +1317,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         }
         if ((w.item.kind == Widgets.CALENDAR || w.item.kind == Widgets.GLANCE) && checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             entries += MenuEntry("Show My Events", Glyph.CALENDAR) { requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 44) }
+        w.widget?.menu()?.let { entries += it }
         val sizes = Widgets.sizes(w.item.kind).filter { it.first <= profile.cols && it.second <= profile.rows }
         if (sizes.size > 1 && !prefs.lockLayout) entries += MenuEntry("Resize Widget", Glyph.WIDGET) { chooseWidgetSize(w.item, sizes) }
         entries += MenuEntry("Edit Home Screen", Glyph.GRID) { enterEditMode() }

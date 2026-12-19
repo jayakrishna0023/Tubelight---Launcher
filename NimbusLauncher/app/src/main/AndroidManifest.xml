@@ -121,6 +121,33 @@
             </intent-filter>
         </activity>
 
+        <!-- Money: your own log of what you paid and received. It never moves money. -->
+        <activity
+            android:name=".money.MoneyActivity"
+            android:exported="true"
+            android:label="Money"
+            android:taskAffinity="com.nimbus.launcher.money"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+        <activity
+            android:name=".money.PaySheetActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="Pay &amp; Log"
+            android:taskAffinity="com.nimbus.launcher.money"
+            android:theme="@style/Theme.Tubelight.Translucent"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".util.ModeAlarmReceiver"
             android:exported="false" />

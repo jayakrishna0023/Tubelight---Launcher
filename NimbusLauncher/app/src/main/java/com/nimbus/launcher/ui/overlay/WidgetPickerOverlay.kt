@@ -55,6 +55,11 @@ class WidgetPickerOverlay(L: Launcher) : Overlay(L) {
         val strips = HashMap<Int, LinearLayout>()
         val unit = 128.dp
         val builtins = listOf(
+            // New in 3.1
+            Triple(Widgets.MONEY, 2, 2), Triple(Widgets.VINYL, 2, 2), Triple(Widgets.PINNED, 2, 2), Triple(Widgets.ACTIONS, 2, 2), Triple(Widgets.AGENDA, 2, 2), Triple(Widgets.TIMER, 2, 2),
+            Triple(Widgets.PHOTO, 2, 2), Triple(Widgets.STORAGE, 2, 2), Triple(Widgets.DATECARD, 2, 2), Triple(Widgets.DICE, 2, 2), Triple(Widgets.PAIRS, 2, 2),
+            Triple(Widgets.MONEY, 4, 2), Triple(Widgets.VINYL, 4, 2), Triple(Widgets.PINNED, 4, 2), Triple(Widgets.ACTIONS, 4, 1), Triple(Widgets.AGENDA, 4, 1), Triple(Widgets.INTENTION, 4, 1), Triple(Widgets.SHELF, 4, 1),
+            Triple(Widgets.TIMER, 4, 1), Triple(Widgets.STORAGE, 4, 2), Triple(Widgets.PHOTO, 4, 2), Triple(Widgets.MONEY, 4, 1),
             // New in 3.0
             Triple(Widgets.STYLECLOCK, 2, 2), Triple(Widgets.STOPWATCH, 2, 2), Triple(Widgets.WORLDCLOCK, 2, 2), Triple(Widgets.COUNTDOWN, 2, 2), Triple(Widgets.GAME, 2, 2), Triple(Widgets.CHECKLIST, 2, 2),
             Triple(Widgets.STYLECLOCK, 4, 2), Triple(Widgets.STOPWATCH, 4, 2), Triple(Widgets.WORLDCLOCK, 4, 2), Triple(Widgets.COUNTDOWN, 4, 2), Triple(Widgets.GAME, 4, 2), Triple(Widgets.CHECKLIST, 4, 2),

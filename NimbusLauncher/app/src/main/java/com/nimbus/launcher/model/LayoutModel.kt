@@ -64,6 +64,20 @@ object Widgets {
     const val COUNTDOWN = "countdown"
     const val GAME = "game"
     const val CHECKLIST = "checklist"
+    // v3.1
+    const val MONEY = "money"
+    const val PINNED = "pinned"
+    const val INTENTION = "intention"
+    const val SHELF = "shelf"
+    const val ACTIONS = "actions"
+    const val AGENDA = "agenda"
+    const val VINYL = "vinyl"
+    const val TIMER = "timer"
+    const val PHOTO = "photo"
+    const val STORAGE = "storage"
+    const val DATECARD = "datecard"
+    const val DICE = "dice"
+    const val PAIRS = "pairs"
 
     /** Sizes (columns x rows) a widget can be resized to from its long-press menu. */
     fun sizes(kind: String): List<Pair<Int, Int>> = when (kind) {
@@ -83,6 +97,11 @@ object Widgets {
         GAME -> listOf(2 to 2, 4 to 2)
         CHECKLIST -> listOf(2 to 2, 4 to 2, 4 to 3, 4 to 4)
         TIME -> listOf(4 to 2)
+        MONEY, AGENDA, TIMER, STORAGE, DATECARD -> listOf(2 to 1, 4 to 1, 2 to 2, 4 to 2)
+        PINNED -> listOf(2 to 2, 4 to 2, 4 to 3, 4 to 4)
+        INTENTION, SHELF -> listOf(4 to 1)
+        ACTIONS -> listOf(4 to 1, 2 to 2, 4 to 2)
+        PHOTO -> listOf(2 to 2, 4 to 2, 4 to 3, 4 to 4)
         else -> listOf(2 to 2, 4 to 2)
     }
 
@@ -124,6 +143,19 @@ object Widgets {
         COUNTDOWN -> "Countdown"
         GAME -> "Noughts & Crosses"
         CHECKLIST -> "Checklist"
+        MONEY -> "Money"
+        PINNED -> "Pinned Apps"
+        INTENTION -> "Intention"
+        SHELF -> "Notification Shelf"
+        ACTIONS -> "Quick Actions"
+        AGENDA -> "Next Event"
+        VINYL -> "Record Player"
+        TIMER -> "Timer"
+        PHOTO -> "Photo"
+        STORAGE -> "Storage & Memory"
+        DATECARD -> "Date"
+        DICE -> "Dice"
+        PAIRS -> "Pairs"
         else -> "Widget"
     }
 }

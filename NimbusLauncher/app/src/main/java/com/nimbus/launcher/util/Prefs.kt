@@ -114,6 +114,8 @@ class Prefs(context: Context) {
     var gPinchOut by str(K.G_PINCH_OUT, "widgets")
     var gTwoUp by str(K.G_TWO_UP, "control")
     var gTwoDown by str(K.G_TWO_DOWN, "notifcenter")
+    var gTwoLeft by str(K.G_TWO_LEFT, "paylog")
+    var gTwoRight by str(K.G_TWO_RIGHT, "money")
 
     // Focus (v3.0)
     /** Focus Mode: apps with a Mindful Pause or daily limit need an extra confirmation. */
@@ -262,6 +264,8 @@ class Prefs(context: Context) {
         const val G_PINCH_OUT = "g_pinch_out"
         const val G_TWO_UP = "g_two_up"
         const val G_TWO_DOWN = "g_two_down"
+        const val G_TWO_LEFT = "g_two_left"
+        const val G_TWO_RIGHT = "g_two_right"
         const val TODAY_ENABLED = "today_enabled"
         const val TODAY_CARDS = "today_cards"
         const val LIBRARY_ENABLED = "library_enabled"

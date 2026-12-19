@@ -44,8 +44,8 @@ import org.json.JSONObject
 
 /** iOS Settings-style configuration app for Tubelight. */
 class SettingsActivity : Activity() {
-    private lateinit var app: NimbusApp
-    private val prefs: Prefs get() = app.prefs
+    internal lateinit var app: NimbusApp
+    internal val prefs: Prefs get() = app.prefs
     private lateinit var ui: Ui
     private lateinit var container: FrameLayout
     private lateinit var navTitle: TextView
@@ -102,7 +102,7 @@ class SettingsActivity : Activity() {
         if (stack.size > 1) pop() else super.onBackPressed()
     }
 
-    private fun push(id: String) {
+    internal fun push(id: String) {
         stack += id to titleFor(id)
         render(true, forward = true)
     }
@@ -130,7 +130,7 @@ class SettingsActivity : Activity() {
         } else if (old != null) container.removeView(old)
     }
 
-    private fun refresh() {
+    internal fun refresh() {
         val sv = container.getChildAt(container.childCount - 1) as? android.widget.ScrollView
         val y = sv?.scrollY ?: 0
         render(false)
@@ -142,8 +142,9 @@ class SettingsActivity : Activity() {
     }
 
     private fun titleFor(id: String) = when (id) {
+        "money" -> "Money"; "extras" -> "Layouts & Shortcuts"; "look" -> "Look & Feel"; "fit" -> "Fit This Phone"
         "home" -> "Home Screen"; "dock" -> "Dock"; "icons" -> "App Icons"; "wallpaper" -> "Wallpaper"
-        "appearance" -> "Appearance"; "gestures" -> "Gestures"; "today" -> "Today View"; "library" -> "App Library"
+        "appearance" -> "Appearance"; "gestures" -> "Gestures"; "today" -> "Today View"; "library" -> "App Pages"
         "search" -> "Search"; "badges" -> "Notification Badges"; "hidden" -> "Hidden Apps"; "performance" -> "Performance"
         "backup" -> "Backup & Restore"; "about" -> "About"; "effects" -> "Page Transition"; "applock" -> "App Lock"; "island" -> "Dynamic Island"; "shortcuts" -> "Shortcut Apps"; "modes" -> "Modes & Automation"; "musicapp" -> "Music App"; "payapp" -> "Payment App"; "mindful" -> "Mindful Pause & Focus"; "setup" -> "Setup & Home Style"; "keepalive" -> "Keep Tubelight Running"
         else -> if (id.startsWith("gesture:")) gestureTitle(id.removePrefix("gesture:")) else "Settings"
@@ -159,7 +160,7 @@ class SettingsActivity : Activity() {
         id == "gestures" -> gesturesPage()
         id.startsWith("gesture:") -> gestureChoicePage(id.removePrefix("gesture:"))
         id == "today" -> todayPage()
-        id == "library" -> libraryPage()
+        id == "library" -> AppPagesSettings.build(this, ui)
         id == "search" -> searchPage()
         id == "badges" -> badgesPage()
         id == "hidden" -> hiddenPage()
@@ -168,7 +169,11 @@ class SettingsActivity : Activity() {
         id == "about" -> aboutPage()
         id == "effects" -> effectsPage()
         id == "applock" -> appLockPage()
-        id == "island" -> islandPage()
+        id == "island" -> IslandSettings.build(this, ui)
+        id == "money" -> MoneySettings.build(this, ui)
+        id == "extras" -> HomeExtrasSettings.build(this, ui)
+        id == "look" -> LookSettings.build(this, ui)
+        id == "fit" -> PhoneFitSettings.build(this, ui)
         id == "shortcuts" -> shortcutsPage()
         id == "modes" -> modesPage()
         id == "musicapp" -> musicAppPage()
@@ -200,17 +205,21 @@ class SettingsActivity : Activity() {
 
         val g1 = ui.group(col)
         ui.row(g1, Glyph.GRID, Palette.blue, "Home Screen", "${prefs.gridCols}×${prefs.gridRows}") { push("home") }
+        ui.row(g1, Glyph.APPS, Palette.orange, "Layouts & Shortcuts") { push("extras") }
         ui.row(g1, Glyph.DOCK, Palette.indigo, "Dock", if (prefs.dockEnabled) "${prefs.dockCount} icons" else "Off") { push("dock") }
         ui.row(g1, Glyph.SHAPE, Palette.pink, "App Icons", Shapes.label(prefs.iconShape).substringBefore(" (")) { push("icons") }
         ui.row(g1, Glyph.WALLPAPER, Palette.cyan, "Wallpaper") { push("wallpaper") }
         ui.row(g1, Glyph.PALETTE, Palette.purple, "Appearance", themeLabel()) { push("appearance") }
+        ui.row(g1, Glyph.SPARKLE, Palette.pink, "Look & Feel") { push("look") }
+        ui.row(g1, Glyph.PHONE, Palette.blue, "Fit This Phone") { push("fit") }
 
         val g2 = ui.group(col)
-        ui.row(g2, Glyph.SPARKLE, Palette.graphite, "Dynamic Island", if (!BuildConfig.GESTURES) "Tubelight Full" else if (prefs.islandEnabled && SysActions.gestureServiceEnabled(this)) "On" else "Off") { push("island") }
+        ui.row(g2, Glyph.SPARKLE, Palette.graphite, "Dynamic Island", if (prefs.islandEnabled) "On" else "Off") { push("island") }
+        ui.row(g2, Glyph.QR, Palette.green, "Money") { push("money") }
         ui.row(g2, Glyph.MOON, Palette.indigo, "Modes & Automation", com.nimbus.launcher.util.Modes.title(com.nimbus.launcher.util.Modes.current(this))) { push("modes") }
         ui.row(g2, Glyph.GESTURE, Palette.orange, "Gestures") { push("gestures") }
         ui.row(g2, Glyph.WIDGET, Palette.blue, "Today View", if (prefs.todayEnabled) "On" else "Off") { push("today") }
-        ui.row(g2, Glyph.APPS, Palette.indigo, "App Library", if (prefs.libraryEnabled) "On" else "Off") { push("library") }
+        ui.row(g2, Glyph.APPS, Palette.indigo, "App Pages", if (prefs.libraryEnabled) "On" else "Off") { push("library") }
         ui.row(g2, Glyph.SEARCH, Palette.gray, "Search", SearchEngine.engineName(prefs.searchEngine)) { push("search") }
 
         val g3 = ui.group(col)
@@ -461,14 +470,16 @@ class SettingsActivity : Activity() {
         Prefs.K.G_PINCH_IN to "Pinch In",
         Prefs.K.G_PINCH_OUT to "Pinch Out (spread)",
         Prefs.K.G_TWO_UP to "Two-Finger Swipe Up",
-        Prefs.K.G_TWO_DOWN to "Two-Finger Swipe Down"
+        Prefs.K.G_TWO_DOWN to "Two-Finger Swipe Down",
+        Prefs.K.G_TWO_LEFT to "Two-Finger Swipe Left",
+        Prefs.K.G_TWO_RIGHT to "Two-Finger Swipe Right"
     )
-    private val actions = listOf(
+    internal val actions = listOf(
         "notifications" to "realme Notifications", "quicksettings" to "realme Quick Settings", "spotlight" to "Spotlight Search", "control" to "Tubelight Control Center", "notifcenter" to "Tubelight Notification Centre",
         "library" to "App Library", "today" to "Today View",
         "lock" to "Lock Screen", "recents" to "Recent Apps", "edit" to "Edit Home Screen", "pie" to "Pie Menu (favourite apps)",
         "widgets" to "Add Widget", "camera" to "Camera", "torch" to "Torch", "assistant" to "Assistant", "voice" to "Voice Search",
-        "focus" to "Focus Mode On/Off",
+        "focus" to "Focus Mode On/Off", "paylog" to "Pay & Log", "money" to "Money History", "scanpay" to "Scan & Pay",
         "care" to "Device Care", "settings" to "Tubelight Settings", "none" to "Nothing"
     )
 
@@ -489,6 +500,8 @@ class SettingsActivity : Activity() {
         Prefs.K.G_PINCH_OUT -> "widgets"
         Prefs.K.G_TWO_UP -> "control"
         Prefs.K.G_TWO_DOWN -> "notifcenter"
+        Prefs.K.G_TWO_LEFT -> "paylog"
+        Prefs.K.G_TWO_RIGHT -> "money"
         else -> if (BuildConfig.GESTURES) "lock" else "none"
     }
 
@@ -509,7 +522,7 @@ class SettingsActivity : Activity() {
         return sv
     }
 
-    private fun showFullEditionHelp() {
+    internal fun showFullEditionHelp() {
         val cmd = "adb install -r NimbusLauncher-Full.apk"
         IosAlert.show(this, "Tubelight Full",
             "1. On the phone: Settings › About phone › tap Build number 7 times, then Developer options › USB debugging ON.\n2. Connect to your PC and run:\n$cmd\n3. Then Settings › Accessibility › Tubelight Gestures › ON.\n\nInstalling over USB is allowed; your layout and settings are kept.",
@@ -968,7 +981,7 @@ class SettingsActivity : Activity() {
 
     private fun themeLabel() = when (prefs.theme) { "light" -> "Light"; "dark" -> "Dark"; else -> "Automatic" }
 
-    private fun bump(key: String = Prefs.K.LAYOUT_VERSION) { prefs.sp.edit().putInt(key, prefs.sp.getInt(key, 0) + 1).apply() }
+    internal fun bump(key: String = Prefs.K.LAYOUT_VERSION) { prefs.sp.edit().putInt(key, prefs.sp.getInt(key, 0) + 1).apply() }
 
     private fun pickPhoto() {
         val i = if (Build.VERSION.SDK_INT >= 33) Intent(MediaStore.ACTION_PICK_IMAGES).setType("image/*")

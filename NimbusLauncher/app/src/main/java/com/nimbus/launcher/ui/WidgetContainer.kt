@@ -49,6 +49,9 @@ class WidgetContainer(private val L: Launcher, var item: WidgetItem) : ViewGroup
     private var removeDown = false
     private var dragStarted = false
 
+    /** The Tubelight widget inside (null for Android widgets). */
+    val widget get() = content as? com.nimbus.launcher.ui.widgets.WidgetView
+
     var editing = false
         set(v) { field = v; invalidate() }
 

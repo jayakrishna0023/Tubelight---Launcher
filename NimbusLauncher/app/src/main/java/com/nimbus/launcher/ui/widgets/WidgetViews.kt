@@ -75,6 +75,19 @@ object WidgetRegistry {
         Widgets.COUNTDOWN -> CountdownWidget(L)
         Widgets.GAME -> GameWidget(L)
         Widgets.CHECKLIST -> ChecklistWidget(L)
+        Widgets.MONEY -> com.nimbus.launcher.money.MoneyWidget(L)
+        Widgets.PINNED -> PinnedAppsWidget(L)
+        Widgets.INTENTION -> IntentionWidget(L)
+        Widgets.SHELF -> ShelfWidget(L)
+        Widgets.ACTIONS -> QuickActionsWidget(L)
+        Widgets.AGENDA -> AgendaWidget(L)
+        Widgets.VINYL -> VinylWidget(L)
+        Widgets.TIMER -> TimerWidget(L)
+        Widgets.PHOTO -> PhotoWidget(L)
+        Widgets.STORAGE -> StorageWidget(L)
+        Widgets.DATECARD -> DateCardWidget(L)
+        Widgets.DICE -> DiceWidget(L)
+        Widgets.PAIRS -> PairsWidget(L)
         else -> null
     }
 }
@@ -136,6 +149,9 @@ abstract class WidgetView(protected val L: Launcher) : View(L) {
 
     abstract fun drawContent(c: Canvas, w: Float, h: Float)
     open fun onTap(x: Float, y: Float) {}
+
+    /** Extra rows for this widget's long-press menu (shown above Resize and Remove). */
+    open fun menu(): List<com.nimbus.launcher.ui.overlay.MenuEntry> = emptyList()
 
     protected val ink get() = Glass.widgetText
     protected val text2 get() = Glass.widgetText2

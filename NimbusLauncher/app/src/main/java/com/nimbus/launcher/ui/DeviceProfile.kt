@@ -48,7 +48,10 @@ class DeviceProfile(
     val indicatorHeight = 22.dp
     val indicatorTop = dockTop - indicatorHeight - 4.dp
 
-    val gridTop = insetTop + 10.dp
+    /** Strip under the status bar kept free for the Home Screen notch (0 when the island is off). */
+    val notchTop = insetTop
+    val notchHeight = if (prefs.islandEnabled) 28.dp else 0
+    val gridTop = if (notchHeight > 0) notchTop + notchHeight + 4.dp else insetTop + 10.dp
     val gridBottom = indicatorTop - 2.dp
     val cellH = (gridBottom - gridTop) / rows
 
