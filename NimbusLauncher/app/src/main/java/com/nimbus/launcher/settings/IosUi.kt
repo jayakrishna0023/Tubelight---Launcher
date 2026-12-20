@@ -26,6 +26,7 @@ import com.nimbus.launcher.util.Palette
 import com.nimbus.launcher.util.WRAP
 import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.sp
+import com.nimbus.launcher.util.haptic
 
 /** UISwitch. */
 class IosSwitch(context: Context) : View(context) {
@@ -70,7 +71,7 @@ class IosSwitch(context: Context) : View(context) {
 
     fun toggle() {
         setOn(!checked, true)
-        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        haptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
         onChange?.invoke(checked)
     }
 
@@ -148,7 +149,7 @@ class IosSegmented(context: Context, private val items: List<String>) : View(con
     override fun onTouchEvent(e: MotionEvent): Boolean {
         if (e.actionMasked == MotionEvent.ACTION_UP) {
             val i = (e.x / (width / items.size.toFloat())).toInt().coerceIn(0, items.size - 1)
-            if (i != selected) { selected = i; performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK); onChange?.invoke(i) }
+            if (i != selected) { selected = i; haptic(android.view.HapticFeedbackConstants.CLOCK_TICK); onChange?.invoke(i) }
         }
         return true
     }

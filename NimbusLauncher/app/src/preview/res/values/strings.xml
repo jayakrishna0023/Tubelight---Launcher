@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Tubelight Preview</string>
+    <string name="settings_name">Tubelight Preview</string>
+    <string name="care_name">Care Preview</string>
+    <string name="badge_service_name">Tubelight Preview · Music &amp; alerts</string>
+    <string name="gesture_service_name">Tubelight Preview Gestures</string>
+</resources>

@@ -10,6 +10,7 @@ import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.RenderEffect
@@ -39,16 +40,47 @@ object Glass {
     var solidWidgets = false
     /** Pixel / Material You widgets: solid tonal surfaces tinted with the accent (wallpaper) colour. */
     var materialWidgets = false
+    /** Background of every widget (one of [WidgetLook.ALL]). */
+    var widgetLook = "glass"
+        set(v) { field = v; solidWidgets = v == "solid" || v == "tonal"; lookKey = 0L }
+    private var lookKey = 0L
+    private var lookNow: WidgetLook? = null
+    private val readable = HashMap<Int, Int>()
+
+    /** Card and text colours of the chosen look; null when the wallpaper decides. */
+    val look: WidgetLook? get() {
+        val key = (Palette.accent.toLong() shl 2) or (if (Palette.dark) 3L else 1L)
+        if (key != lookKey) {
+            lookKey = key
+            lookNow = WidgetLook.of(widgetLook, Palette.dark, Palette.accent)
+            readable.clear()
+        }
+        return lookNow
+    }
+    /** True for the looks whose cards can be any colour: coloured text on them is checked and adjusted. */
+    private val tinted get() = widgetLook == "tonal" || widgetLook == "frosted" || widgetLook == "accent" || widgetLook == "vivid" || widgetLook == "glow"
+
+    /** A colour for text on the widget card: unchanged unless it would be hard to read there. */
+    fun onCard(color: Int): Int {
+        if (!tinted || (color ushr 24) < 0xFF || !Contrast.colourful(color)) return color
+        val l = look ?: return color
+        return readable.getOrPut(color) { Contrast.readable(color, l.cards) }
+    }
+    /** The accent where it has to stand out on a widget card (hands, progress, selected things). */
+    val accentOnCard: Int get() = look?.takeIf { tinted }?.let { Contrast.readable(Palette.accent, it.cards, 3.0) } ?: Palette.accent
+
+    /** Filled round button on a widget card, and the symbol on it. */
+    val buttonFill: Int get() = if (look != null) accentOnCard else 0x33FFFFFF
+    val buttonInk: Int get() = if (look != null) Contrast.symbol(buttonFill) else contentColor
+
+    /** Text on the bare wallpaper gets a soft shadow (None look). */
+    fun shade(p: Paint) {
+        if (widgetLook == "none" && contentColor == Color.WHITE) p.setShadowLayer(4f.dp, 0f, 1f.dp, 0x73000000) else p.clearShadowLayer()
+    }
+
     /** Pixel style has no dock shelf, just icons on the wallpaper. */
     var dockShelf = true
 
-    /** Material 3 "surface container" tinted 10% toward the accent. */
-    val tonalSurface: Int get() {
-        val base = if (Palette.dark) 0xFF211F26.toInt() else 0xFFF3EDF7.toInt()
-        val a = Palette.accent
-        fun mix(sh: Int) = (((base shr sh) and 0xFF) * 0.88f + ((a shr sh) and 0xFF) * 0.12f).toInt() shl sh
-        return 0xFF000000.toInt() or mix(16) or mix(8) or mix(0)
-    }
     /** True when the wallpaper is bright: glass content uses dark text. */
     var lightContent = false
         private set
@@ -94,8 +126,8 @@ object Glass {
     val contentColor2: Int get() = if (lightContent && !Palette.dark) 0x99111111.toInt() else 0xB3FFFFFF.toInt()
 
     /** Text color for widget content (solid widgets follow the light/dark theme). */
-    val widgetText: Int get() = if (solidWidgets || materialWidgets) Palette.text else contentColor
-    val widgetText2: Int get() = if (solidWidgets || materialWidgets) Palette.text2 else contentColor2
+    val widgetText: Int get() = look?.ink ?: contentColor
+    val widgetText2: Int get() = look?.ink2 ?: contentColor2
 
     private fun tintFor(kind: Kind): Int {
         val light = lightContent && !Palette.dark
@@ -122,21 +154,12 @@ object Glass {
 
     fun draw(c: Canvas, v: View, l: Float, t: Float, r: Float, b: Float, radius: Float, kind: Kind, path: Path? = null) {
         if (kind == Kind.DOCK && !dockShelf) return
-        if (kind == Kind.WIDGET && (solidWidgets || materialWidgets)) {
-            tintPaint.color = if (materialWidgets) tonalSurface else Palette.cell
-            rf.set(l, t, r, b)
-            if (path != null) c.drawPath(path, tintPaint) else c.drawRoundRect(rf, radius, radius, tintPaint)
-            return
+        if (kind == Kind.WIDGET) {
+            if (widgetLook == "none") return
+            look?.let { drawLook(c, v, it, l, t, r, b, radius, path); return }
         }
-        val sh = shader
-        val bmp = blurred
         rf.set(l, t, r, b)
-        if (sh != null && bmp != null && !reduceTransparency && winW > 0) {
-            v.getLocationInWindow(loc)
-            m.setScale(winW.toFloat() / bmp.width, winH.toFloat() / bmp.height)
-            m.postTranslate(-loc[0].toFloat(), -loc[1].toFloat())
-            sh.setLocalMatrix(m)
-            shaderPaint.shader = sh
+        if (backdrop(v)) {
             if (path != null) c.drawPath(path, shaderPaint) else c.drawRoundRect(rf, radius, radius, shaderPaint)
             tintPaint.color = tintFor(kind)
         } else {
@@ -144,6 +167,65 @@ object Glass {
         }
         if (path != null) c.drawPath(path, tintPaint) else c.drawRoundRect(rf, radius, radius, tintPaint)
         drawRim(c, l, t, r, b, radius, path)
+    }
+
+    private val gradientMatrix = Matrix()
+    private var vividShader: LinearGradient? = null
+    private var glowShader: RadialGradient? = null
+    private var shaderOf: WidgetLook? = null
+    private val lookPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
+
+    private fun drawLook(c: Canvas, v: View, k: WidgetLook, l: Float, t: Float, r: Float, b: Float, radius: Float, path: Path?) {
+        fun shape(p: Paint) { rf.set(l, t, r, b); if (path != null) c.drawPath(path, p) else c.drawRoundRect(rf, radius, radius, p) }
+        if (shaderOf !== k) {
+            // Drawn in a 1x1 box and stretched, so nothing is allocated per frame
+            shaderOf = k
+            vividShader = if (k.fill2 != k.fill) LinearGradient(0f, 0f, 1f, 1f, k.fill, k.fill2, Shader.TileMode.CLAMP) else null
+            glowShader = if (k.glow != 0) RadialGradient(0f, 0f, 1f, intArrayOf(k.glow, (k.glow and 0xFFFFFF) or ((k.glow ushr 26) shl 24), k.glow and 0xFFFFFF), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP) else null
+        }
+        if ((k.fill ushr 24) < 0xFF) {
+            // Frosted: the blurred wallpaper under a milky layer, or a plain card when there is nothing to blur
+            val backdrop = backdrop(v)
+            if (backdrop) shape(shaderPaint)
+            tintPaint.color = if (backdrop) k.fill else Contrast.over(k.fill, if (Palette.dark) Contrast.BLACK else Contrast.WHITE)
+            shape(tintPaint)
+            drawRim(c, l, t, r, b, radius, path)
+            return
+        }
+        vividShader?.let { sh ->
+            gradientMatrix.setScale(r - l, b - t); gradientMatrix.postTranslate(l, t)
+            sh.setLocalMatrix(gradientMatrix)
+            lookPaint.shader = sh
+            shape(lookPaint)
+            return
+        }
+        tintPaint.color = k.fill
+        shape(tintPaint)
+        glowShader?.let { sh ->
+            gradientMatrix.setScale((r - l) * 0.8f, (b - t) * 1.3f); gradientMatrix.postTranslate(l + (r - l) * 0.14f, t)
+            sh.setLocalMatrix(gradientMatrix)
+            lookPaint.shader = sh
+            shape(lookPaint)
+            lookRim.color = (Palette.accent and 0xFFFFFF) or 0x8C000000.toInt()
+            lookRim.strokeWidth = 1.2f.dp
+            val d = lookRim.strokeWidth / 2
+            if (path != null) c.drawPath(path, lookRim)
+            else { rf.set(l + d, t + d, r - d, b - d); c.drawRoundRect(rf, radius - d, radius - d, lookRim) }
+        }
+    }
+    private val lookRim = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+
+    /** Lines the blurred wallpaper up with [v] in [shaderPaint]; false when there is none to show. */
+    private fun backdrop(v: View): Boolean {
+        val sh = shader ?: return false
+        val bmp = blurred ?: return false
+        if (reduceTransparency || winW <= 0) return false
+        v.getLocationInWindow(loc)
+        m.setScale(winW.toFloat() / bmp.width, winH.toFloat() / bmp.height)
+        m.postTranslate(-loc[0].toFloat(), -loc[1].toFloat())
+        sh.setLocalMatrix(m)
+        shaderPaint.shader = sh
+        return true
     }
 
     fun drawRim(c: Canvas, l: Float, t: Float, r: Float, b: Float, radius: Float, path: Path? = null) {

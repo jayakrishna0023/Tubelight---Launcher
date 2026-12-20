@@ -13,6 +13,7 @@ import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.nimbus.launcher.Launcher
 import com.nimbus.launcher.util.Anim
@@ -42,26 +43,39 @@ class ContextMenuOverlay(
     entries: List<MenuEntry>
 ) : Overlay(L) {
     private val previewView = PreviewView(L, preview)
-    private val menu = LinearLayout(L)
+    private val menu = ScrollView(L)
+    private val rows = LinearLayout(L)
     private var below = true
 
     init {
         setBackgroundColor(0x14000000)
         setOnClickListener { dismiss() }
         addView(previewView, LayoutParams(anchor.width().toInt(), anchor.height().toInt()))
-        menu.orientation = LinearLayout.VERTICAL
+        rows.orientation = LinearLayout.VERTICAL
+        menu.addView(rows, LayoutParams(MATCH, WRAP))
         menu.background = GradientDrawable().apply { cornerRadius = 14f.dp; setColor(Palette.menuBg) }
         menu.clipToOutline = true
         menu.elevation = 18f.dp
         entries.forEachIndexed { i, e ->
-            menu.addView(row(L, e), LinearLayout.LayoutParams(MATCH, 46.dp))
+            rows.addView(row(L, e), LinearLayout.LayoutParams(MATCH, 48.dp))
             if (i < entries.size - 1) {
                 val thick = e.groupEnd
-                menu.addView(View(L).apply { setBackgroundColor(if (thick) (if (Palette.dark) 0x66000000 else 0x14000000) else Palette.menuSeparator) },
+                rows.addView(View(L).apply { setBackgroundColor(if (thick) (if (Palette.dark) 0x66000000 else 0x14000000) else Palette.menuSeparator) },
                     LinearLayout.LayoutParams(MATCH, if (thick) 7.dp else 1))
             }
         }
-        addView(menu, LayoutParams(252.dp, WRAP))
+        addView(menu, LayoutParams(WRAP, WRAP))
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        val available = measuredHeight - L.insetBottom - L.insetTop - 16.dp
+        val above = anchor.top.toInt() - L.insetTop - 20.dp
+        val under = measuredHeight - L.insetBottom - anchor.bottom.toInt() - 20.dp
+        val maxHeight = maxOf(above, under, minOf(available, 144.dp)).coerceIn(1, available.coerceAtLeast(1))
+        val maxWidth = minOf(272.dp, measuredWidth - 28.dp).coerceAtLeast(1)
+        menu.measure(MeasureSpec.makeMeasureSpec(maxWidth, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST))
     }
 
     private fun row(ctx: Context, e: MenuEntry): View {
@@ -96,9 +110,9 @@ class ContextMenuOverlay(
         val gap = 12.dp
         val topInset = L.insetTop + 8.dp
         val bottomLimit = height - L.insetBottom - 8.dp
-        below = anchor.bottom + gap + mh < bottomLimit
+        below = anchor.bottom.toInt() + gap + mh <= bottomLimit
         val y = if (below) anchor.bottom.toInt() + gap else (anchor.top.toInt() - gap - mh).coerceAtLeast(topInset)
-        val margin = 14.dp
+        val margin = minOf(14.dp, ((width - mw) / 2).coerceAtLeast(0))
         val x = if (anchor.centerX() < width / 2f) anchor.left.toInt().coerceIn(margin, width - mw - margin)
         else (anchor.right.toInt() - mw).coerceIn(margin, width - mw - margin)
         menu.layout(x, y, x + mw, y + mh)

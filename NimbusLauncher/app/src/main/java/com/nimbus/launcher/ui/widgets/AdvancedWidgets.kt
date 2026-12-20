@@ -14,6 +14,7 @@ import com.nimbus.launcher.util.Fonts
 import com.nimbus.launcher.util.Palette
 import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.sp
+import com.nimbus.launcher.util.haptic
 import java.util.Calendar
 import java.util.Locale
 import java.util.TimeZone
@@ -24,7 +25,7 @@ import kotlin.math.sin
 
 /*
  * v3.0 "Advanced" widgets, all drawn with Canvas like the rest of Tubelight (no view hierarchy):
- *  - Clock Styles: nine clock faces with rolling digits (ideas from Zpic Launcher and Pixel's clocks)
+ *  - Clock Styles: customizable clock faces with rolling digits
  *  - Stopwatch: start, pause, lap and reset right on the Home Screen
  *  - World Clock: your cities with day/night dials
  *  - Countdown: days until a date you pick
@@ -33,296 +34,72 @@ import kotlin.math.sin
 
 // ------------------------------------------------------------------------------------------ Clock Styles
 
-/** One clock widget, many faces. The style is chosen from the widget's long-press menu. */
+/** One clock widget, many faces (drawn by [ClockPainter]). Style and options: hold the widget, or Look & Feel. */
 @SuppressLint("ViewConstructor")
 class StyleClockWidget(L: Launcher) : WidgetView(L) {
     companion object {
         const val PREF = "clock_style"
-        val STYLES = listOf(
-            "stacked" to "Stacked", "bold" to "Bold", "twotone" to "Two-tone", "editorial" to "Editorial",
-            "words" to "In Words", "segment" to "Segment", "rings" to "Rings", "flip" to "Flip Cards", "minimal" to "Minimal Analog"
-        )
-        private val ONES = arrayOf("twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve")
-        private val NUMS = arrayOf("o'clock", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten",
-            "eleven", "twelve", "thirteen", "fourteen", "quarter", "sixteen", "seventeen", "eighteen", "nineteen", "twenty")
-
-        /** "ten past four", "quarter to nine", "twenty-five past eleven"… */
-        fun inWords(h24: Int, m: Int): String {
-            fun num(n: Int) = when {
-                n <= 20 -> NUMS[n]
-                n == 30 -> "half"
-                else -> "twenty-" + NUMS[n - 20]
-            }
-            val h = h24 % 12
-            return when {
-                m == 0 -> "${ONES[h]} o'clock"
-                m <= 30 -> "${num(m)} past ${ONES[h]}"
-                else -> "${num(60 - m)} to ${ONES[(h + 1) % 12]}"
-            }
-        }
-
-        // Seven-segment bit masks: a b c d e f g
-        private val SEG = intArrayOf(0b1111110, 0b0110000, 0b1101101, 0b1111001, 0b0110011, 0b1011011, 0b1011111, 0b1110000, 0b1111111, 0b1111011)
+        const val MOTION = "clock_anim"
+        const val ALIGN = "clock_align"
+        const val DATE = "clock_date"
+        const val COLOUR = "clock_color"
+        val STYLES get() = ClockPainter.STYLES
+        fun inWords(h24: Int, m: Int) = ClockText.inWords(h24, m)
     }
 
-    private val style get() = L.prefs.sp.getString(PREF, "stacked") ?: "stacked"
-    private var shown = ""
-    private var previous = ""
-    private var roll = 1f
+    private val painter = ClockPainter()
     private var anim: ValueAnimator? = null
 
-    private fun timeText(): String {
-        val cal = Calendar.getInstance()
-        return DateFormat.format(if (DateFormat.is24HourFormat(L)) "HHmm" else "hhmm", cal).toString()
+    /** The thin face is drawn straight on the wallpaper, like a Lock Screen clock. */
+    override val plainBackground get() = painter.style in ClockPainter.ON_WALLPAPER
+
+    private fun readOptions() {
+        val sp = L.prefs.sp
+        painter.style = sp.getString(PREF, "stacked") ?: "stacked"
+        painter.motion = sp.getString(MOTION, "roll") ?: "roll"
+        painter.align = sp.getString(ALIGN, "auto") ?: "auto"
+        painter.showDate = sp.getBoolean(DATE, true)
+        painter.colour = sp.getString(COLOUR, "auto") ?: "auto"
     }
 
     override fun refresh() {
-        val t = timeText()
-        if (shown.isNotEmpty() && t != shown && !Anim.reduceMotion && isAttachedToWindow) {
-            previous = shown
+        readOptions()
+        val t = ClockText.digits(Calendar.getInstance(), DateFormat.is24HourFormat(L))
+        val old = painter.shown
+        if (old.isNotEmpty() && t != old && painter.motion != "none" && !Anim.reduceMotion && isAttachedToWindow) {
+            painter.previous = old
+            painter.roll = 0f
             anim?.cancel()
             anim = ValueAnimator.ofFloat(0f, 1f).apply {
                 duration = Anim.d(520)
                 interpolator = DecelerateInterpolator(1.6f)
-                addUpdateListener { roll = it.animatedValue as Float; invalidate() }
+                addUpdateListener { painter.roll = it.animatedValue as Float; invalidate() }
                 start()
             }
-        } else roll = 1f
-        shown = t
+        } else if (t != old) { anim?.cancel(); painter.roll = 1f }
+        painter.shown = t
         invalidate()
     }
 
-    override fun onDetachedFromWindow() { anim?.cancel(); roll = 1f; super.onDetachedFromWindow() }
+    override fun onDetachedFromWindow() { anim?.cancel(); painter.roll = 1f; super.onDetachedFromWindow() }
 
     override fun drawContent(c: Canvas, w: Float, h: Float) {
-        if (shown.isEmpty()) shown = timeText()
-        val cal = Calendar.getInstance()
-        when (style) {
-            "words" -> drawWords(c, w, h, cal)
-            "segment" -> drawSegment(c, w, h, cal)
-            "rings" -> drawRings(c, w, h, cal)
-            "flip" -> drawFlip(c, w, h, cal)
-            "minimal" -> drawMinimal(c, w, h, cal)
-            else -> drawDigits(c, w, h, cal)
-        }
-    }
-
-    /** Draws one character that rolls up from below when it changed this minute. */
-    private fun rollChar(c: Canvas, i: Int, x: Float, baseline: Float, size: Float, color: Int, tf: android.graphics.Typeface) {
-        val now = shown.getOrNull(i)?.toString() ?: return
-        val old = previous.getOrNull(i)?.toString()
-        tp.textSize = size; tp.typeface = tf; tp.textAlign = Paint.Align.CENTER
-        if (roll >= 1f || old == null || old == now) { tp.color = color; c.drawText(now, x, baseline, tp); return }
-        val travel = size * 0.9f
-        c.save()
-        c.clipRect(x - size, baseline - size * 1.05f, x + size, baseline + size * 0.3f)
-        tp.color = withAlpha(color, 1f - roll); c.drawText(old, x, baseline - travel * roll, tp)
-        tp.color = withAlpha(color, roll); c.drawText(now, x, baseline + travel * (1f - roll), tp)
-        c.restore()
-    }
-
-    private fun withAlpha(color: Int, a: Float) = (color and 0x00FFFFFF) or ((((color ushr 24) and 0xFF) * a.coerceIn(0f, 1f)).toInt() shl 24)
-
-    private fun dateLine(cal: Calendar) = DateFormat.format("EEE, d MMM", cal).toString().uppercase(Locale.getDefault())
-
-    private fun drawDigits(c: Canvas, w: Float, h: Float, cal: Calendar) {
-        val s = style
-        val pad = 14f.dp
-        val accent = Palette.accent
-        // Small (2x2) is square, so the digits stack; wider sizes show HH:MM on one line
-        val stacked = isSmall && !isSlim && s != "editorial"
-        if (stacked) {
-            // HH over MM, big and tight
-            val size = min(h * 0.43f, w * 0.42f)
-            val tf = if (s == "bold") Fonts.heavy else Fonts.bold
-            val cw = size * 0.6f
-            val cx = w / 2f
-            val y1 = h / 2f - size * 0.06f
-            val y2 = y1 + size * 0.86f
-            rollChar(c, 0, cx - cw / 2, y1, size, ink, tf)
-            rollChar(c, 1, cx + cw / 2, y1, size, ink, tf)
-            val minuteColor = if (s == "twotone") accent else ink
-            rollChar(c, 2, cx - cw / 2, y2, size, minuteColor, tf)
-            rollChar(c, 3, cx + cw / 2, y2, size, minuteColor, tf)
-            return
-        }
-        // One line: HH:MM, then the date
-        val size = if (isSlim) h * 0.62f else min(h * 0.5f, w * 0.24f)
-        val tf = when (s) { "bold" -> Fonts.heavy; "editorial" -> android.graphics.Typeface.create(android.graphics.Typeface.SERIF, 400, false); else -> Fonts.semibold }
-        val cw = size * 0.62f
-        val colon = size * 0.34f
-        val total = cw * 4 + colon
-        var x = if (isSlim) pad + cw / 2 else (w - total) / 2 + cw / 2
-        val base = if (isSlim) h / 2 + size * 0.36f else h * 0.56f
-        for (i in 0..3) {
-            val col = if (s == "twotone" && i >= 2) accent else ink
-            rollChar(c, i, x, base, size, col, tf)
-            x += cw
-            if (i == 1) {
-                // Pulsing separator: dimmed on odd seconds isn't worth a redraw each second, so it stays solid
-                p.color = if (s == "twotone") accent else ink
-                val dx = x - cw / 2 + colon / 2
-                c.drawCircle(dx, base - size * 0.5f, size * 0.055f, p)
-                c.drawCircle(dx, base - size * 0.18f, size * 0.055f, p)
-                x += colon
-            }
-        }
-        if (isSlim) {
-            text(c, dateLine(cal), w - pad, h / 2 + 5f.sp, 13f.sp, text2, Fonts.semibold, Paint.Align.RIGHT)
-        } else {
-            tp.letterSpacing = if (s == "editorial") 0.25f else 0.08f
-            text(c, if (s == "editorial") DateFormat.format("EEEE  ·  d MMMM", cal).toString().uppercase(Locale.getDefault()) else dateLine(cal),
-                w / 2, h - pad, 12.5f.sp, if (s == "editorial" && Glass.solidWidgets) accent else text2, Fonts.semibold, Paint.Align.CENTER, w - 2 * pad)
-            tp.letterSpacing = 0f
-        }
-    }
-
-    private fun drawWords(c: Canvas, w: Float, h: Float, cal: Calendar) {
-        val pad = 16f.dp
-        val words = inWords(cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
-        tp.typeface = Fonts.bold; tp.color = ink
-        tp.textSize = if (isSlim) h * 0.34f else if (isSmall) min(w, h) * 0.17f else h * 0.2f
-        val avail = (w - 2 * pad).toInt().coerceAtLeast(1)
-        val layout = android.text.StaticLayout.Builder.obtain(words.replaceFirstChar { it.uppercase() }, 0, words.length, tp, avail)
-            .setMaxLines(if (isSlim) 1 else 4).setEllipsize(android.text.TextUtils.TruncateAt.END).setLineSpacing(0f, 0.95f).build()
-        c.save()
-        val top = if (isSlim) (h - layout.height) / 2 else pad
-        c.translate(pad, top)
-        layout.draw(c)
-        c.restore()
-        if (!isSlim) text(c, dateLine(cal), pad, h - pad, 12f.sp, if (Glass.solidWidgets) Palette.accent else text2, Fonts.semibold)
-    }
-
-    private fun drawSegment(c: Canvas, w: Float, h: Float, cal: Calendar) {
-        val digitH = if (isSlim) h * 0.6f else min(h * 0.5f, w * 0.34f)
-        val digitW = digitH * 0.52f
-        val th = digitH * 0.11f
-        val gap = digitW * 0.32f
-        val total = digitW * 4 + gap * 4
-        var x = (w - total) / 2
-        val y = if (isSlim) (h - digitH) / 2 else h * 0.18f
-        val on = Palette.accent
-        val off = (ink and 0x00FFFFFF) or 0x12000000
-        for (i in 0..3) {
-            val d = shown.getOrNull(i)?.digitToIntOrNull() ?: 0
-            seg(c, x, y, digitW, digitH, th, SEG[d], on, off)
-            x += digitW + gap
-            if (i == 1) {
-                p.color = on
-                c.drawCircle(x - gap / 2 + gap / 2, y + digitH * 0.32f, th * 0.6f, p)
-                c.drawCircle(x - gap / 2 + gap / 2, y + digitH * 0.68f, th * 0.6f, p)
-                x += gap
-            }
-        }
-        if (!isSlim) {
-            tp.letterSpacing = 0.15f
-            text(c, dateLine(cal), w / 2, h - 14f.dp, 12f.sp, text2, Fonts.semibold, Paint.Align.CENTER)
-            tp.letterSpacing = 0f
-        }
-    }
-
-    private fun seg(c: Canvas, x: Float, y: Float, dw: Float, dh: Float, t: Float, mask: Int, on: Int, off: Int) {
-        val half = dh / 2
-        // a, b, c, d, e, f, g as rounded bars
-        val bars = arrayOf(
-            floatArrayOf(x + t, y, x + dw - t, y + t),
-            floatArrayOf(x + dw - t, y + t, x + dw, y + half - t / 2),
-            floatArrayOf(x + dw - t, y + half + t / 2, x + dw, y + dh - t),
-            floatArrayOf(x + t, y + dh - t, x + dw - t, y + dh),
-            floatArrayOf(x, y + half + t / 2, x + t, y + dh - t),
-            floatArrayOf(x, y + t, x + t, y + half - t / 2),
-            floatArrayOf(x + t, y + half - t / 2, x + dw - t, y + half + t / 2)
-        )
-        for (k in 0..6) {
-            p.color = if ((mask shr (6 - k)) and 1 == 1) on else off
-            val b = bars[k]
-            rf.set(b[0], b[1], b[2], b[3])
-            c.drawRoundRect(rf, t / 2, t / 2, p)
-        }
-    }
-
-    private fun drawRings(c: Canvas, w: Float, h: Float, cal: Calendar) {
-        val hr = cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f
-        val mn = cal.get(Calendar.MINUTE).toFloat()
-        val day = cal.get(Calendar.DAY_OF_MONTH) / cal.getActualMaximum(Calendar.DAY_OF_MONTH).toFloat()
-        val cy = h / 2f
-        val r = min(w, h) / 2f - 12f.dp
-        val cx = if (isSmall) w / 2f else 12f.dp + r + 4f.dp
-        val st = r * 0.14f
-        ring(c, cx, cy, r, mn / 60f, Palette.accent, st)
-        ring(c, cx, cy, r - st * 1.5f, hr / 12f, Palette.pink, st)
-        ring(c, cx, cy, r - st * 3f, day, Palette.green, st)
-        val t = DateFormat.format(if (DateFormat.is24HourFormat(L)) "HH:mm" else "h:mm", cal).toString()
-        if (isSmall) {
-            text(c, t, cx, cy + r * 0.12f, r * 0.34f, ink, Fonts.bold, Paint.Align.CENTER)
-        } else {
-            val x = cx + r + 18f.dp
-            text(c, t, x, cy + 4f.dp, min(h * 0.32f, 44f.sp), ink, Fonts.bold)
-            text(c, dateLine(cal), x, cy + 26f.dp, 12.5f.sp, text2, Fonts.semibold, maxW = w - x - 12f.dp)
-        }
-    }
-
-    private fun drawFlip(c: Canvas, w: Float, h: Float, cal: Calendar) {
-        val pad = 12f.dp
-        val small = isSmall && !isSlim
-        val cardW: Float; val cardH: Float
-        if (small) { cardW = (w - pad * 3) / 2; cardH = (h - pad * 3) / 2 } else { cardW = (w - pad * 5) / 4; cardH = h - pad * 2 }
-        val bg = if (Palette.dark) 0xFF2C2C2E.toInt() else 0xFF1C1C1E.toInt()
-        for (i in 0..3) {
-            val col = if (small) i % 2 else i
-            val row = if (small) i / 2 else 0
-            val x = pad + col * (cardW + pad) + if (!small && i >= 2) 0f else 0f
-            val y = pad + row * (cardH + pad)
-            p.color = bg
-            rf.set(x, y, x + cardW, y + cardH)
-            c.drawRoundRect(rf, 10f.dp, 10f.dp, p)
-            // Flip: the card squashes to its hinge and opens again with the new digit
-            val sy = if (roll < 1f && previous.getOrNull(i) != shown.getOrNull(i)) kotlin.math.abs(1f - 2f * roll).coerceAtLeast(0.02f) else 1f
-            val digit = (if (roll < 0.5f && previous.getOrNull(i) != shown.getOrNull(i)) previous.getOrNull(i) else shown.getOrNull(i))?.toString() ?: ""
-            c.save()
-            c.scale(1f, sy, x + cardW / 2, y + cardH / 2)
-            val ds = min(cardH * 0.68f, cardW * 1.15f)
-            text(c, digit, x + cardW / 2, y + cardH / 2 + ds * 0.35f, ds, 0xFFF2F2F7.toInt(), Fonts.bold, Paint.Align.CENTER)
-            c.restore()
-            p.color = 0x55000000
-            c.drawRect(x, y + cardH / 2 - 0.75f.dp, x + cardW, y + cardH / 2 + 0.75f.dp, p)
-        }
-    }
-
-    private fun drawMinimal(c: Canvas, w: Float, h: Float, cal: Calendar) {
-        val cx = if (isSmall) w / 2f else min(w, h) / 2f + 6f.dp
-        val cy = h / 2f
-        val r = min(w, h) / 2f - 14f.dp
-        p.style = Paint.Style.FILL
-        for (i in 0 until 60) {
-            val a = Math.toRadians(i * 6.0 - 90)
-            val big = i % 5 == 0
-            p.color = if (big) ink else (ink and 0x00FFFFFF) or 0x44000000
-            val rr = if (big) r * 0.045f else r * 0.018f
-            c.drawCircle(cx + cos(a).toFloat() * r, cy + sin(a).toFloat() * r, rr, p)
-        }
-        val hr = cal.get(Calendar.HOUR) + cal.get(Calendar.MINUTE) / 60f
-        val mn = cal.get(Calendar.MINUTE).toFloat()
-        p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
-        p.color = ink; p.strokeWidth = r * 0.09f
-        hand(c, cx, cy, hr * 30f, r * 0.5f)
-        p.color = Palette.accent; p.strokeWidth = r * 0.055f
-        hand(c, cx, cy, mn * 6f, r * 0.8f)
-        p.style = Paint.Style.FILL
-        p.color = ink; c.drawCircle(cx, cy, r * 0.07f, p)
-        if (!isSmall) {
-            val x = cx + r + 22f.dp
-            text(c, DateFormat.format("EEEE", cal).toString(), x, cy - 4f.dp, 20f.sp, ink, Fonts.bold, maxW = w - x - 10f.dp)
-            text(c, DateFormat.format("d MMMM", cal).toString(), x, cy + 20f.dp, 14f.sp, text2, Fonts.medium, maxW = w - x - 10f.dp)
-        }
-    }
-
-    private fun hand(c: Canvas, cx: Float, cy: Float, deg: Float, len: Float) {
-        val a = Math.toRadians(deg - 90.0)
-        c.drawLine(cx, cy, cx + cos(a).toFloat() * len, cy + sin(a).toFloat() * len, p)
+        val now = Calendar.getInstance()
+        painter.is24 = DateFormat.is24HourFormat(L)
+        if (painter.shown.isEmpty()) { readOptions(); painter.shown = ClockText.digits(now, painter.is24) }
+        val bare = plainBackground
+        painter.ink = if (bare) Glass.contentColor else ink
+        painter.ink2 = if (bare) Glass.contentColor2 else text2
+        painter.accent = if (bare) Palette.accent else accentInk
+        painter.bare = bare || Glass.widgetLook == "none"
+        painter.solid = Glass.solidWidgets
+        painter.draw(c, w, h, now)
+        contentDescription = DateFormat.getTimeFormat(L).format(now.time) + ", " + DateFormat.format("EEEE d MMMM", now)
     }
 
     override fun onTap(x: Float, y: Float) = L.openClockApp()
+
+    override fun menu() = listOf(com.nimbus.launcher.ui.overlay.MenuEntry("Clock Style & Options", com.nimbus.launcher.util.Glyph.EDIT) { L.chooseClockStyle() })
 }
 
 // ------------------------------------------------------------------------------------------ Stopwatch
@@ -348,7 +125,7 @@ class StopwatchWidget(L: Launcher) : WidgetView(L) {
         if (running) e.putLong("sw_acc", elapsed()).putBoolean("sw_running", false)
         else e.putLong("sw_start", System.currentTimeMillis()).putBoolean("sw_running", true)
         e.apply()
-        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        haptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
         removeCallbacks(ticker); post(ticker); invalidate()
     }
 
@@ -357,7 +134,7 @@ class StopwatchWidget(L: Launcher) : WidgetView(L) {
             val l = (listOf(elapsed()) + laps()).take(20)
             sp.edit().putString("sw_laps", l.joinToString(",")).apply()
         } else reset()
-        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        haptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
         invalidate()
     }
 
@@ -615,7 +392,7 @@ class CountdownWidget(L: Launcher) : WidgetView(L) {
             else -> "days since $title"
         }
         val dateStr = DateFormat.format("EEE, d MMM yyyy", target).toString()
-        val accent = Palette.accent
+        val accent = accentInk
         if (isSlim) {
             text(c, big, pad, h / 2 + h * 0.2f, h * 0.55f, accent, Fonts.bold)
             tp.textSize = h * 0.55f; tp.typeface = Fonts.bold
@@ -719,7 +496,7 @@ class GameWidget(L: Launcher) : WidgetView(L) {
             val cy = oy + (i / 3) * cell + cell / 2
             val r = cell * 0.27f
             when (board[i]) {
-                1 -> { p.color = Palette.accent; c.drawLine(cx - r, cy - r, cx + r, cy + r, p); c.drawLine(cx + r, cy - r, cx - r, cy + r, p) }
+                1 -> { p.color = accentInk; c.drawLine(cx - r, cy - r, cx + r, cy + r, p); c.drawLine(cx + r, cy - r, cx - r, cy + r, p) }
                 2 -> { p.color = Palette.orange; c.drawCircle(cx, cy, r, p) }
             }
         }
@@ -740,14 +517,14 @@ class GameWidget(L: Launcher) : WidgetView(L) {
         }
         val x = ox + boardSize + 20f.dp
         text(c, "Noughts & Crosses", x, pad + 14f.sp, 15f.sp, ink, Fonts.bold, maxW = w - x - pad)
-        text(c, status, x, pad + 36f.sp, 13f.sp, if (over) Palette.accent else text2, Fonts.semibold, maxW = w - x - pad)
+        text(c, status, x, pad + 36f.sp, 13f.sp, if (over) accentInk else text2, Fonts.semibold, maxW = w - x - pad)
         val rows = listOf("You" to score("you"), "Tubelight" to score("ai"), "Draws" to score("draw"))
         for ((i, r) in rows.withIndex()) {
             val y = pad + 62f.sp + i * 19f.dp
             text(c, r.first, x, y, 13f.sp, text2, Fonts.medium)
             text(c, r.second.toString(), w - pad, y, 13f.sp, ink, Fonts.semibold, Paint.Align.RIGHT)
         }
-        if (over) text(c, "Tap to play again", x, h - pad, 12f.sp, Palette.accent, Fonts.semibold, maxW = w - x - pad)
+        if (over) text(c, "Tap to play again", x, h - pad, 12f.sp, accentInk, Fonts.semibold, maxW = w - x - pad)
     }
 
     override fun onTap(x: Float, y: Float) {
@@ -757,7 +534,7 @@ class GameWidget(L: Launcher) : WidgetView(L) {
         val i = row * 3 + col
         if (board[i] != 0) return
         board[i] = 1
-        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        haptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
         if (!finish()) {
             val m = aiMove(board)
             if (m >= 0) board[m] = 2
@@ -811,7 +588,7 @@ class ChecklistWidget(L: Launcher) : WidgetView(L) {
             val cy = rowTop + i * rowH + rowH / 2
             val r = 9f.dp
             p.style = Paint.Style.STROKE; p.strokeWidth = 2f.dp
-            p.color = if (isDone) Palette.accent else text2
+            p.color = if (isDone) accentInk else text2
             c.drawCircle(pad + r, cy, r, p)
             if (isDone) {
                 p.style = Paint.Style.FILL; c.drawCircle(pad + r, cy, r, p)
@@ -836,7 +613,7 @@ class ChecklistWidget(L: Launcher) : WidgetView(L) {
         val idx = list.indexOf(item)
         list[idx] = if (item.startsWith("[x] ")) item.removePrefix("[x] ") else "[x] $item"
         sp.edit().putString(PREF, list.joinToString("\n")).apply()
-        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        haptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
         invalidate()
     }
 }

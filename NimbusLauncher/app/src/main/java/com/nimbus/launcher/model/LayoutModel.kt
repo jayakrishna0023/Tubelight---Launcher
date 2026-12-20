@@ -27,6 +27,9 @@ class ShortcutItem(id: Long, val pkg: String, val shortcutId: String, val userSe
     val cacheKey get() = "sc:$pkg/$shortcutId#$userSerial"
 }
 
+/** A Tubelight action (Pay & Log, Torch, Search...) as a Home Screen icon. Only ids in [HomeActions] are kept. */
+class ActionItem(id: Long, val action: String) : Item(id)
+
 class WidgetItem(id: Long, val kind: String, var sx: Int, var sy: Int, var appWidgetId: Int = -1) : Item(id) {
     override val spanX get() = sx
     override val spanY get() = sy
@@ -93,11 +96,15 @@ object Widgets {
         SUGGESTIONS -> listOf(4 to 1, 4 to 2, 4 to 4)
         ANDROID -> listOf(2 to 1, 4 to 1, 2 to 2, 4 to 2, 4 to 3, 4 to 4)
         CLOCK -> listOf(2 to 2)
-        STYLECLOCK, STOPWATCH, WORLDCLOCK, COUNTDOWN -> listOf(2 to 2, 4 to 1, 4 to 2)
+        STYLECLOCK -> listOf(2 to 2, 4 to 1, 4 to 2, 2 to 3, 4 to 3)
+        VINYL -> listOf(4 to 1, 2 to 2, 4 to 2)
+        STOPWATCH, WORLDCLOCK, COUNTDOWN -> listOf(2 to 2, 4 to 1, 4 to 2)
         GAME -> listOf(2 to 2, 4 to 2)
         CHECKLIST -> listOf(2 to 2, 4 to 2, 4 to 3, 4 to 4)
         TIME -> listOf(4 to 2)
         MONEY, AGENDA, TIMER, STORAGE, DATECARD -> listOf(2 to 1, 4 to 1, 2 to 2, 4 to 2)
+        "minimal_clock" -> listOf(4 to 2, 4 to 3, 4 to 4)
+        "minimal_search" -> listOf(4 to 1)
         PINNED -> listOf(2 to 2, 4 to 2, 4 to 3, 4 to 4)
         INTENTION, SHELF -> listOf(4 to 1)
         ACTIONS -> listOf(4 to 1, 2 to 2, 4 to 2)
@@ -144,6 +151,8 @@ object Widgets {
         GAME -> "Noughts & Crosses"
         CHECKLIST -> "Checklist"
         MONEY -> "Money"
+        "minimal_clock" -> "Minimal Clock"
+        "minimal_search" -> "Search & Pay"
         PINNED -> "Pinned Apps"
         INTENTION -> "Intention"
         SHELF -> "Notification Shelf"
@@ -169,6 +178,9 @@ class PackResult(val placements: Map<Long, Placement>, val overflow: List<Item>)
         return null
     }
 }
+
+/** Where an item was, with its neighbours, so Undo can put it back after the page has changed or gone. */
+class ItemSlot(val inDock: Boolean, val page: Int, val index: Int, val siblings: List<Item>)
 
 /** iOS flow layout: items keep their order and fill the first free slot; widgets snap to even columns. */
 object Packer {
@@ -216,6 +228,51 @@ class HomeLayout(
 
     fun remove(item: Item) { containerOf(item)?.removeAll { it === item } }
 
+    /** Nothing at all on the pages or in the dock. */
+    fun isBlank() = dock.isEmpty() && pages.all { it.isEmpty() }
+
+    /** This item, or another one for the same app, action, shortcut or Android widget (the layout may have been replaced). */
+    fun holds(item: Item): Boolean = containerOf(item) != null || when (item) {
+        is AppItem -> findApp(item.key) != null
+        is ActionItem -> allItems().any { it is ActionItem && it.action == item.action }
+        is ShortcutItem -> allItems().any { it is ShortcutItem && it.cacheKey == item.cacheKey }
+        is WidgetItem -> item.appWidgetId >= 0 && item.appWidgetId in widgetIds()
+        is FolderItem -> false
+    }
+
+    fun slotOf(item: Item): ItemSlot? {
+        val list = containerOf(item) ?: return null
+        return ItemSlot(list === dock, pageIndexOf(item), list.indexOfFirst { it === item }, list.toList())
+    }
+
+    /** Puts a removed item back where [slot] says. False when it can't go back (it's on Home again already). */
+    fun restore(item: Item, slot: ItemSlot): Boolean {
+        if (holds(item)) return false
+        fun placeOf(list: List<Item>): Int {
+            // Before whatever used to follow it, else after whatever used to come before it
+            for (i in slot.index + 1 until slot.siblings.size) {
+                val at = list.indexOfFirst { it === slot.siblings[i] }
+                if (at >= 0) return at
+            }
+            for (i in slot.index - 1 downTo 0) {
+                val at = list.indexOfFirst { it === slot.siblings[i] }
+                if (at >= 0) return at + 1
+            }
+            return slot.index.coerceIn(0, list.size)
+        }
+        if (slot.inDock) {
+            dock.add(placeOf(dock), item)
+            return true
+        }
+        val others = slot.siblings.filter { it !== item }
+        // The page with most of its old neighbours; a page that went away with its last item comes back
+        val home = pages.filter { p -> p.any { x -> others.any { it === x } } }.maxByOrNull { p -> p.count { x -> others.any { it === x } } }
+            ?: pages.getOrNull(slot.page)?.takeIf { it.isEmpty() }
+            ?: mutableListOf<Item>().also { pages.add(slot.page.coerceIn(0, pages.size), it) }
+        home.add(placeOf(home), item)
+        return true
+    }
+
     fun allItems(): Sequence<Item> = sequence { yieldAll(dock); for (p in pages) yieldAll(p) }
 
     /** All app keys placed on the home screen (pages, dock and folders). */
@@ -248,6 +305,7 @@ class HomeLayout(
                             1 -> iter.set(AppItem(Ids.next(), item.apps[0]))
                         }
                     }
+                    is ActionItem -> if (!HomeActions.known(item.action)) iter.remove()
                     else -> {}
                 }
             }
@@ -263,7 +321,7 @@ class HomeLayout(
         // de-duplicate apps placed twice
         val seen = HashSet<String>()
         for (list in listOf(dock) + pages) {
-            list.removeAll { it is AppItem && !seen.add(it.key) }
+            list.removeAll { (it is AppItem && !seen.add(it.key)) || (it is ActionItem && !seen.add("action:" + it.action)) }
         }
         var i = 0
         while (i < pages.size) {
@@ -297,6 +355,7 @@ class HomeLayout(
                 is FolderItem -> { put("t", "folder"); put("n", it.name); put("apps", JSONArray(it.apps)); put("lg", it.large) }
                 is WidgetItem -> { put("t", "widget"); put("kind", it.kind); put("sx", it.sx); put("sy", it.sy); put("awid", it.appWidgetId) }
                 is ShortcutItem -> { put("t", "shortcut"); put("pkg", it.pkg); put("sid", it.shortcutId); put("u", it.userSerial); put("l", it.label) }
+                is ActionItem -> { put("t", "action"); put("a", it.action) }
             }
         }
 
@@ -308,18 +367,22 @@ class HomeLayout(
             }
             "widget" -> WidgetItem(Ids.next(), o.getString("kind"), o.optInt("sx", 2), o.optInt("sy", 2), o.optInt("awid", -1))
             "shortcut" -> ShortcutItem(Ids.next(), o.getString("pkg"), o.getString("sid"), o.optLong("u", 0), o.optString("l"))
+            "action" -> o.optString("a").takeIf { HomeActions.known(it) }?.let { ActionItem(Ids.next(), it) }
             else -> null
         }
 
+        /** One damaged item must not cost the whole Home Screen. */
+        private fun itemAt(a: JSONArray, i: Int): Item? = try { a.optJSONObject(i)?.let(::itemFrom) } catch (e: Exception) { null }
+
         fun fromJson(o: JSONObject): HomeLayout {
             val dock = mutableListOf<Item>()
-            o.optJSONArray("dock")?.let { a -> for (i in 0 until a.length()) itemFrom(a.getJSONObject(i))?.let { dock += it } }
+            o.optJSONArray("dock")?.let { a -> for (i in 0 until a.length()) itemAt(a, i)?.let { dock += it } }
             val pages = mutableListOf<MutableList<Item>>()
             o.optJSONArray("pages")?.let { pa ->
                 for (i in 0 until pa.length()) {
-                    val a = pa.getJSONArray(i)
+                    val a = pa.optJSONArray(i) ?: continue
                     val list = mutableListOf<Item>()
-                    for (j in 0 until a.length()) itemFrom(a.getJSONObject(j))?.let { list += it }
+                    for (j in 0 until a.length()) itemAt(a, j)?.let { list += it }
                     pages += list
                 }
             }

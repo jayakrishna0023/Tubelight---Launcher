@@ -24,12 +24,14 @@ class PageIndicator(context: Context) : View(context) {
     init { Glass.register(this) }
 
     override fun onDraw(canvas: Canvas) {
-        val gap = 15f.dp
-        val r = 3.6f.dp
         val searchW = if (showSearch) 18f.dp else 0f
+        // Many pages: the dots move closer together instead of running off the screen
+        val room = (width - 60f.dp - searchW).coerceAtLeast(0f)
+        val gap = if (count > 1) minOf(15f.dp, room / (count - 1)) else 0f
+        val r = if (count > 1) minOf(3.6f.dp, gap * 0.36f) else 3.6f.dp
         val total = (count - 1) * gap + searchW
         val pillW = total + 26f.dp
-        val pillH = 24f.dp
+        val pillH = minOf(24f.dp, height.toFloat())
         val cx = width / 2f
         val cy = height / 2f
         Glass.draw(canvas, this, cx - pillW / 2, cy - pillH / 2, cx + pillW / 2, cy + pillH / 2, pillH / 2, Glass.Kind.PILL)

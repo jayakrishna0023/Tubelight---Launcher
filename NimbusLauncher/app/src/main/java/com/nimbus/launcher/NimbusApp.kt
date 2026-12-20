@@ -6,6 +6,8 @@ import android.content.Context
 import com.nimbus.launcher.icons.IconCache
 import com.nimbus.launcher.model.LauncherModel
 import com.nimbus.launcher.util.Anim
+import com.nimbus.launcher.util.Fonts
+import com.nimbus.launcher.util.Haptics
 import com.nimbus.launcher.util.Palette
 import com.nimbus.launcher.util.Prefs
 import com.nimbus.launcher.util.systemIsDark
@@ -40,6 +42,8 @@ class NimbusApp : Application() {
         } catch (e: Exception) { prefs.accent } else prefs.accent
         Anim.speed = prefs.animMultiplier
         Anim.reduceMotion = prefs.reduceMotion
+        Fonts.choice = prefs.sp.getString("widget_font", "default") ?: "default"
+        Haptics.strength = prefs.sp.getString("haptic_strength", "normal") ?: "normal"
     }
 
     fun isDarkTheme(ctx: Context): Boolean = when (prefs.theme) {

@@ -56,6 +56,7 @@ class WidgetPickerOverlay(L: Launcher) : Overlay(L) {
         val unit = 128.dp
         val builtins = listOf(
             // New in 3.1
+            Triple("minimal_clock", 4, 2), Triple("minimal_search", 4, 1),
             Triple(Widgets.MONEY, 2, 2), Triple(Widgets.VINYL, 2, 2), Triple(Widgets.PINNED, 2, 2), Triple(Widgets.ACTIONS, 2, 2), Triple(Widgets.AGENDA, 2, 2), Triple(Widgets.TIMER, 2, 2),
             Triple(Widgets.PHOTO, 2, 2), Triple(Widgets.STORAGE, 2, 2), Triple(Widgets.DATECARD, 2, 2), Triple(Widgets.DICE, 2, 2), Triple(Widgets.PAIRS, 2, 2),
             Triple(Widgets.MONEY, 4, 2), Triple(Widgets.VINYL, 4, 2), Triple(Widgets.PINNED, 4, 2), Triple(Widgets.ACTIONS, 4, 1), Triple(Widgets.AGENDA, 4, 1), Triple(Widgets.INTENTION, 4, 1), Triple(Widgets.SHELF, 4, 1),

@@ -21,7 +21,7 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Bundle
 import android.provider.AlarmClock
-import android.util.DisplayMetrics
+import com.nimbus.launcher.ui.HomeShortcuts
 import android.view.Choreographer
 import android.view.Gravity
 import android.view.View
@@ -30,10 +30,13 @@ import android.view.WindowInsetsController
 import android.view.WindowManager
 import android.widget.FrameLayout
 import com.nimbus.launcher.icons.IconConfig
+import com.nimbus.launcher.model.ActionItem
 import com.nimbus.launcher.model.AppInfo
 import com.nimbus.launcher.model.AppItem
 import com.nimbus.launcher.model.BadgeStore
 import com.nimbus.launcher.model.FolderItem
+import com.nimbus.launcher.model.HomeActions
+import com.nimbus.launcher.model.HomePreset
 import com.nimbus.launcher.model.Ids
 import com.nimbus.launcher.model.Item
 import com.nimbus.launcher.model.LauncherModel
@@ -42,6 +45,10 @@ import com.nimbus.launcher.model.WidgetItem
 import com.nimbus.launcher.model.Widgets
 import com.nimbus.launcher.optimizer.OptimizerActivity
 import com.nimbus.launcher.settings.SettingsActivity
+import com.nimbus.launcher.ui.ActionIcons
+import com.nimbus.launcher.ui.ArrangeBottomBar
+import com.nimbus.launcher.ui.ArrangeMath
+import com.nimbus.launcher.ui.ArrangeTopBar
 import com.nimbus.launcher.ui.BlurController
 import com.nimbus.launcher.ui.CellLayout
 import com.nimbus.launcher.ui.DeviceProfile
@@ -49,13 +56,17 @@ import com.nimbus.launcher.ui.DockView
 import com.nimbus.launcher.ui.DragController
 import com.nimbus.launcher.ui.DragLayer
 import com.nimbus.launcher.ui.Glass
-import com.nimbus.launcher.ui.GlassButton
+import com.nimbus.launcher.ui.GridFit
+import com.nimbus.launcher.ui.GestureHintView
 import com.nimbus.launcher.ui.IconHost
 import com.nimbus.launcher.ui.IconView
 import com.nimbus.launcher.ui.PageIndicator
+import com.nimbus.launcher.ui.TwoFinger
+import com.nimbus.launcher.ui.UndoPill
 import com.nimbus.launcher.ui.WallpaperView
 import com.nimbus.launcher.ui.WidgetContainer
 import com.nimbus.launcher.ui.Workspace
+import com.nimbus.launcher.ui.overlay.AddSheetOverlay
 import com.nimbus.launcher.ui.overlay.ContextMenuOverlay
 import com.nimbus.launcher.ui.overlay.ControlCenterOverlay
 import com.nimbus.launcher.ui.overlay.FolderOverlay
@@ -75,11 +86,13 @@ import com.nimbus.launcher.util.Palette
 import com.nimbus.launcher.util.Prefs
 import com.nimbus.launcher.util.SysActions
 import com.nimbus.launcher.util.SystemInfo
+import com.nimbus.launcher.util.WRAP
 import com.nimbus.launcher.util.clamp01
 import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.safeStart
 import com.nimbus.launcher.util.toast
 import com.nimbus.launcher.util.windowRect
+import com.nimbus.launcher.util.haptic
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -106,7 +119,11 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     lateinit var dock: DockView
         private set
     private lateinit var indicator: PageIndicator
-    private lateinit var editBar: FrameLayout
+    private lateinit var arrangeTop: ArrangeTopBar
+    private lateinit var arrangeBottom: ArrangeBottomBar
+    private lateinit var undoPill: UndoPill
+    lateinit var hint: GestureHintView
+        private set
     private lateinit var overlayLayer: FrameLayout
     lateinit var blur: BlurController
         private set
@@ -125,6 +142,10 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     var insetTop = 0
         private set
     var insetBottom = 0
+        private set
+    var insetLeft = 0
+        private set
+    var insetRight = 0
         private set
     var imeInset = 0
         private set
@@ -146,6 +167,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         super.onCreate(null)
         app = nimbus
         app.applyGlobals()
+        // A new install starts with the grid that suits this screen; existing choices are never changed
+        com.nimbus.launcher.settings.PhoneFit.onFirstRun(this, prefs)
         if (prefs.firstRun == 0L) prefs.firstRun = System.currentTimeMillis()
         // v1.6.1: the Tubelight pull-down panels were removed; swipe-downs go back to realme's own shade
         if (!prefs.sp.getBoolean("mig_shade_removed", false)) {
@@ -171,7 +194,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         setContentView(root)
         profile = initialProfile()
         applyProfileToViews()
-        applyIconConfig(reload = false)
+        applyIconConfig(reload = true) // only does something when Settings loaded the apps before Home opened
         applyWallpaperMode()
         loadWallpaper()
 
@@ -203,6 +226,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         refreshBadges()
         invalidateDynamicIcons()
         updateTiltSensor(true)
+        homeShake.resume()
         if (stopped && bound) playHomeEntrance()
         stopped = false
         if (bound && !prefs.onboarded) {
@@ -252,6 +276,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
 
     override fun onDestroy() {
         com.nimbus.launcher.service.HomeGuard.homeAlive = false
+        undoPill.settle() // nobody can tap Undo any more
         model.removeListener(this)
         BadgeStore.removeListener(badgeListener)
         prefs.sp.unregisterOnSharedPreferenceChangeListener(prefListener)
@@ -289,6 +314,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         if (drag.dragging) return
         if (reachOn) { exitReach(); return }
         if (overlays.onBack()) return
+        if (notch?.onBack() == true) return // the music card
         if (library?.onBack() == true) return
         if (editMode) { exitEditMode(); return }
         if (workspace.currentPage != workspace.homeStart) workspace.snapToPage(workspace.homeStart)
@@ -317,11 +343,24 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         home.addView(indicator, FrameLayout.LayoutParams(MATCH, 22.dp))
         dock = DockView(this)
         home.addView(dock, FrameLayout.LayoutParams(MATCH, 90.dp))
-        editBar = buildEditBar()
-        home.addView(editBar, FrameLayout.LayoutParams(MATCH, 36.dp))
-        editBar.visibility = View.GONE
+        arrangeTop = ArrangeTopBar(this, onAddPage = { addPage() }, onGrid = { chooseGrid() }, onDone = { exitEditMode() })
+        home.addView(arrangeTop, FrameLayout.LayoutParams(MATCH, 44.dp))
+        arrangeBottom = ArrangeBottomBar(this, listOf(
+            Triple("Wallpaper", Glyph.WALLPAPER) { openSettings("wallpaper") },
+            Triple("Widgets", Glyph.WIDGET) { openWidgetPicker() },
+            Triple("Add", Glyph.PLUS) { overlays.show(AddSheetOverlay(this)) },
+            Triple("Dock", Glyph.DOCK) { openSettings("dock") },
+            Triple("Settings", Glyph.GEAR) { openSettings() }
+        ))
+        home.addView(arrangeBottom, FrameLayout.LayoutParams(MATCH, 78.dp))
+        arrangeTop.visibility = View.GONE
+        arrangeBottom.visibility = View.GONE
         notch = com.nimbus.launcher.island.HomeNotch(this)
         home.addView(notch, FrameLayout.LayoutParams(MATCH, MATCH))
+        hint = GestureHintView(this)
+        root.addView(hint, FrameLayout.LayoutParams(MATCH, MATCH))
+        undoPill = UndoPill(this)
+        root.addView(undoPill, FrameLayout.LayoutParams(WRAP, 48.dp, Gravity.TOP or Gravity.CENTER_HORIZONTAL))
         overlayLayer = FrameLayout(this)
         root.addView(overlayLayer, FrameLayout.LayoutParams(MATCH, MATCH))
         blur = BlurController(home, wallBlurView)
@@ -330,39 +369,53 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         root.setOnApplyWindowInsetsListener { _, insets -> onInsets(insets); insets }
     }
 
-    private fun buildEditBar(): FrameLayout {
-        val bar = FrameLayout(this)
-        bar.addView(GlassButton(this, "Widget", Glyph.PLUS).apply { setOnClickListener { openWidgetPicker() } },
-            FrameLayout.LayoutParams(112.dp, 34.dp, Gravity.START or Gravity.CENTER_VERTICAL).apply { leftMargin = 18.dp })
-        bar.addView(GlassButton(this, "Done").apply { setOnClickListener { exitEditMode() } },
-            FrameLayout.LayoutParams(82.dp, 34.dp, Gravity.END or Gravity.CENTER_VERTICAL).apply { rightMargin = 18.dp })
-        return bar
+    private fun initialProfile(): DeviceProfile {
+        readInsets(windowManager.currentWindowMetrics.windowInsets)
+        return currentProfile()
     }
 
-    private fun initialProfile(): DeviceProfile {
-        val wm = windowManager.currentWindowMetrics
-        val ins = wm.windowInsets
-        insetTop = ins.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
-        insetBottom = ins.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
-        return DeviceProfile(wm.bounds.width(), wm.bounds.height(), insetTop, insetBottom, prefs)
+    /** The Home Screen as it normally is; [profile] is a more compact version of it while arranging. */
+    private lateinit var restProfile: DeviceProfile
+
+    private fun currentProfile(): DeviceProfile {
+        val b = windowManager.currentWindowMetrics.bounds
+        restProfile = DeviceProfile(b.width(), b.height(), insetTop, insetBottom, prefs, insetLeft, insetRight)
+        return if (editMode) DeviceProfile(ArrangeMath.spec(restProfile.spec)) else restProfile
+    }
+
+    private fun readInsets(ins: WindowInsets) {
+        val bars = ins.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())
+        val nav = ins.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+        insetTop = bars.top
+        insetBottom = max(bars.bottom, nav.bottom)
+        insetLeft = max(bars.left, nav.left)
+        insetRight = max(bars.right, nav.right)
     }
 
     private fun onInsets(insets: WindowInsets) {
-        val top = insets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
-        val bottom = insets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars()).bottom
         val ime = insets.getInsets(WindowInsets.Type.ime()).bottom
         if (ime != imeInset) { imeInset = ime; overlays.onImeInset(ime) }
-        if (top != insetTop || bottom != insetBottom) {
-            insetTop = top; insetBottom = bottom
-            recomputeProfile()
-        }
+        readInsets(insets)
+        recomputeProfile()
+    }
+
+    /** Folding, unfolding, resizing and rotation keep this activity (see configChanges); density and font size recreate it. */
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        readInsets(windowManager.currentWindowMetrics.windowInsets)
+        recomputeProfile()
     }
 
     private fun recomputeProfile(force: Boolean = false) {
-        val b = windowManager.currentWindowMetrics.bounds
-        val np = DeviceProfile(b.width(), b.height(), insetTop, insetBottom, prefs)
+        val np = currentProfile()
         if (!force && np.same(profile)) return
+        val resized = np.width != profile.width || np.height != profile.height
         profile = np
+        if (resized) {
+            // Open layers were measured for the old size
+            overlays.dismissAll(false)
+            exitReach(animate = false)
+        }
         applyProfileToViews()
         applyIconConfig(reload = true)
         if (bound) {
@@ -370,14 +423,21 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             library?.markDirty()
             rebindPages(false)
             pageViews.forEach { it.requestLayout() }
+            if (workspace.hasLibrary && workspace.currentPage == workspace.childCount - 1) library?.onShown()
         }
     }
 
     private fun applyProfileToViews() {
         val p = profile
-        (indicator.layoutParams as FrameLayout.LayoutParams).apply { height = p.indicatorHeight; topMargin = p.indicatorTop }
+        (indicator.layoutParams as FrameLayout.LayoutParams).apply { height = p.indicatorHeight; topMargin = p.indicatorTop; leftMargin = insetLeft; rightMargin = insetRight }
         (dock.layoutParams as FrameLayout.LayoutParams).apply { height = p.dockHeight; topMargin = p.dockTop }
-        (editBar.layoutParams as FrameLayout.LayoutParams).apply { topMargin = p.editBarTop }
+        val top = ArrangeMath.top(restProfile.spec)
+        (arrangeTop.layoutParams as FrameLayout.LayoutParams).apply { height = top.height; topMargin = top.top; leftMargin = insetLeft; rightMargin = insetRight }
+        arrangeTop.setGrid(p.cols, p.rows)
+        val bottom = ArrangeMath.bottom(restProfile.spec)
+        (arrangeBottom.layoutParams as FrameLayout.LayoutParams).apply { height = bottom.height; topMargin = bottom.top; leftMargin = insetLeft; rightMargin = insetRight }
+        // Just above the page dots
+        undoPill.layoutParams = (undoPill.layoutParams as FrameLayout.LayoutParams).apply { topMargin = (p.indicatorTop - 52.dp).coerceAtLeast(insetTop) }
         dock.visibility = if (p.dockEnabled) View.VISIBLE else View.GONE
         home.requestLayout()
         Glass.winW = p.width
@@ -385,6 +445,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         Glass.reduceTransparency = prefs.reduceTransparency
         Glass.solidWidgets = prefs.widgetStyle == "solid"
         Glass.materialWidgets = prefs.widgetStyle == "material"
+        Glass.widgetLook = prefs.widgetStyle
         Glass.dockShelf = prefs.sp.getBoolean("dock_shelf", true)
         blur.reduce = prefs.reduceTransparency
         home.pivotX = p.width / 2f
@@ -393,7 +454,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
 
     private fun applyIconConfig(reload: Boolean) {
         val cfg = IconConfig(prefs.iconShape, prefs.iconStyle, prefs.iconTint, prefs.iconPack)
-        val changed = app.icons.configure(profile.iconSize, cfg)
+        // Arranging draws the same icons a little smaller: no need to render them all again
+        val changed = app.icons.configure(restProfile.iconSize, cfg)
         if (changed && reload && model.loaded) model.reloadIcons { rebindPages(false); library?.markDirty(); today?.rebuild() }
     }
 
@@ -470,7 +532,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         cleanOrphanWidgets()
         if (!prefs.onboarded && !stopped) {
             prefs.onboarded = true
-            Exec.main.postDelayed({ onboarding() }, 700)
+            Exec.main.postDelayed({ setupWizard() }, 700)
         }
     }
 
@@ -489,7 +551,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             today?.rebuild()
             library?.markDirty()
         }
-        pages.forEachIndexed { i, list -> pageViews[i].bind(list, animate) }
+        pages.forEachIndexed { i, list -> pageViews[i].bind(list, animate); if (pageViews[i].showEmptyHint != editMode) pageViews[i].showEmptyHint = editMode }
         dock.bind(model.layout.dock, animate)
         indicator.count = pages.size
         workspace.post { if (workspace.width > 0) onWorkspaceScroll(workspace.scrollX.toFloat() / workspace.width) }
@@ -542,6 +604,11 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
                 v.kind = IconView.Kind.SHORTCUT
                 v.label = item.label
                 v.icon = app.icons.get(item.cacheKey) ?: model.pinnedShortcut(item)?.let { app.icons.shortcutIcon(item.cacheKey, it) }
+            }
+            is ActionItem -> {
+                v.kind = IconView.Kind.SHORTCUT
+                v.label = HomeActions.get(item.action)?.title ?: ""
+                v.icon = ActionIcons.get(app, item.action)
             }
             else -> {}
         }
@@ -606,6 +673,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         val libF = if (workspace.hasLibrary) clamp01(pos - workspace.homeEnd) else 0f
         val f = max(todayF, libF)
         if (todayF > 0f) today?.ensureBuilt()
+        notch?.setOnHome(f == 0f)
         blur.setPage(f)
         dock.alpha = 1f - f
         dock.translationY = f * 70f.dp
@@ -639,28 +707,48 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             overlays.attach(s)
             s.setProgress(0f)
         }
+        hint.begin(GestureHintView.Edge.TOP, resolveAction(pullAction), 60f.dp, when (zone) { 1 -> 0.8f; 2 -> 0.2f; else -> 0.5f }, visible = pullSpot == null)
     }
 
     fun onPullDownMove(dy: Float) {
+        hint.move(dy)
         val s = pullSpot ?: return
         val p = clamp01(dy / 170f.dp)
         s.setProgress(p)
         blur.set(p)
     }
 
-    fun onPullDownEnd(dy: Float, vy: Float) {
+    fun onPullDownEnd(vy: Float) {
         val s = pullSpot
         pullSpot = null
-        val ok = dy > 60.dp || vy > 900f
+        val ok = hint.end(flick = vy > 900f)
         if (s != null) {
             if (ok) s.commitOpen() else overlays.dismiss(s)
         } else if (ok) performAction(pullAction)
     }
 
-    fun onSwipeUp() = performAction(prefs.gSwipeUp)
-    fun onSideSwipe(left: Boolean) {
-        performHapticFeedbackSafe()
+    fun onPullUpStart() = hint.begin(GestureHintView.Edge.BOTTOM, resolveAction(prefs.gSwipeUp), 70f.dp)
+    fun onPullUpMove(distance: Float) = hint.move(distance)
+    fun onPullUpEnd(vy: Float) { if (hint.end(flick = vy < -1200f)) performAction(prefs.gSwipeUp) }
+
+    /** Pulling past the last page (left) or the first one (right) when that runs an action. */
+    fun onSideMove(left: Boolean, distance: Float, threshold: Float) {
+        val edge = if (left) GestureHintView.Edge.RIGHT else GestureHintView.Edge.LEFT
+        if (!hint.active || hint.currentEdge != edge) {
+            if (distance <= 0f) return
+            hint.begin(edge, sideAction(left), threshold)
+        }
+        hint.move(distance)
+    }
+
+    /** True when the swipe ran something. */
+    fun onSideEnd(left: Boolean, flick: Boolean): Boolean {
+        if (!hint.active) return false
+        val felt = hint.ticks
+        if (!hint.end(flick)) return false
+        if (!felt) performHapticFeedbackSafe()
         performAction(sideAction(left))
+        return true
     }
 
     /** The action for a Home Screen side swipe; "pkg:" values fall back to normal paging if that app isn't installed. */
@@ -671,13 +759,51 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         val pkg = a.removePrefix("pkg:")
         return model.apps.firstOrNull { it.pkg == pkg && !it.isWork }?.let { "app:" + it.key } ?: "page"
     }
-    private fun performHapticFeedbackSafe() { try { root.performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK) } catch (_: Exception) {} }
+    private fun performHapticFeedbackSafe() { try { root.haptic(android.view.HapticFeedbackConstants.CONTEXT_CLICK) } catch (_: Exception) {} }
     fun onDoubleTap() { if (!editMode) performAction(prefs.gDoubleTap) }
     fun onEmptyTap() { if (editMode) exitEditMode() }
     fun onEmptyLongPress() = enterEditMode()
-    fun onPinchIn() { if (!editMode) performAction(prefs.gPinchIn) }
-    fun onPinchOut() { if (!editMode) { performHapticFeedbackSafe(); performAction(prefs.gPinchOut) } }
-    fun onTwoFingerSwipe(up: Boolean) { if (!editMode) { performHapticFeedbackSafe(); performAction(if (up) prefs.gTwoUp else prefs.gTwoDown) } }
+
+    private var twoKind = TwoFinger.Kind.NONE
+    private fun twoAction(k: TwoFinger.Kind) = when (k) {
+        TwoFinger.Kind.PINCH_IN -> prefs.gPinchIn
+        TwoFinger.Kind.PINCH_OUT -> prefs.gPinchOut
+        TwoFinger.Kind.LEFT -> prefs.gTwoLeft
+        TwoFinger.Kind.RIGHT -> prefs.gTwoRight
+        TwoFinger.Kind.UP -> prefs.gTwoUp
+        TwoFinger.Kind.DOWN -> prefs.gTwoDown
+        TwoFinger.Kind.NONE -> "none"
+    }
+
+    /** Two fingers moving: pinch or swipe, whichever it looks like so far. */
+    fun onTwoFingerMove(r: TwoFinger.Read) {
+        if (editMode) return
+        if (r.kind != twoKind || !hint.active) {
+            // Wait until it is clear what it is; the first wobble of two fingers shows nothing
+            if (r.progress < 0.2f) { if (hint.active) hint.move(0f); return }
+            twoKind = r.kind
+            val edge = when (r.kind) {
+                TwoFinger.Kind.LEFT -> GestureHintView.Edge.RIGHT
+                TwoFinger.Kind.RIGHT -> GestureHintView.Edge.LEFT
+                TwoFinger.Kind.UP -> GestureHintView.Edge.BOTTOM
+                TwoFinger.Kind.DOWN -> GestureHintView.Edge.TOP
+                else -> GestureHintView.Edge.MIDDLE
+            }
+            hint.begin(edge, resolveAction(twoAction(r.kind)), 1f)
+        }
+        hint.move(r.progress)
+    }
+
+    fun onTwoFingerEnd(cancelled: Boolean) {
+        val k = twoKind
+        twoKind = TwoFinger.Kind.NONE
+        if (!hint.active) return
+        if (cancelled || editMode) { hint.cancel(); return }
+        val felt = hint.ticks
+        if (!hint.end()) return
+        if (!felt) performHapticFeedbackSafe()
+        performAction(twoAction(k))
+    }
 
     // ---------------------------------------------------------------- Reachability (realme "icon pull-down")
 
@@ -707,7 +833,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         }
         c.layoutParams = (c.layoutParams as FrameLayout.LayoutParams).apply { height = reachMax.toInt() }
         c.visibility = View.VISIBLE
-        root.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        root.haptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
     }
 
     fun exitReach(animate: Boolean = true) {
@@ -733,6 +859,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
 
     // ---------------------------------------------------------------- perspective (tilt parallax) wallpaper
 
+    private val homeShake by lazy { com.nimbus.launcher.ui.HomeShake(this) }
     private var sensorOn = false
     private var baseX = Float.NaN
     private var baseY = Float.NaN
@@ -763,6 +890,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
 
     override fun onPause() {
         super.onPause()
+        homeShake.pause()
         updateTiltSensor(false)
     }
 
@@ -828,14 +956,14 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         if (!BuildConfig.GESTURES) {
             IosAlert.show(
                 this, "Needs Tubelight Full",
-                "Lock screen, Recents, Screenshot, notification badges and Now Playing need permissions that Google Play Protect blocks in apps installed from WhatsApp or Files.\n\nInstall Tubelight Full from a PC over USB (adb install -r NimbusLauncher-Full.apk). Your Home Screen is kept.",
+                "Lock, Recents and Screenshot are optional actions in Tubelight Full. You can choose another gesture here.",
                 listOf(IosAlert.Button("OK", IosAlert.CANCEL), IosAlert.Button("Change Gesture") { openSettings("gestures") })
             )
             return
         }
         IosAlert.show(
             this, "Turn on Tubelight Gestures",
-            "To lock the screen with a double-tap, open notifications or take screenshots, Android requires Tubelight' accessibility service. It only performs these actions and never reads your screen.",
+            "To lock the screen with a double-tap, open notifications or take screenshots, Android requires the Tubelight accessibility service. It only performs these actions and never reads your screen.",
             listOf(IosAlert.Button("Not Now", IosAlert.CANCEL), IosAlert.Button("Open Settings") { SysActions.openAccessibilitySettings(this) })
         )
     }
@@ -929,16 +1057,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         ), input = C.items(prefs.sp).joinToString("\n") { it.removePrefix("[x] ") }, inputHint = "Buy milk", multiline = true)
     }
 
-    /** Clock Styles widget: pick one of the faces. */
-    fun chooseClockStyle() {
-        val cur = prefs.sp.getString(com.nimbus.launcher.ui.widgets.StyleClockWidget.PREF, "stacked")
-        val buttons = com.nimbus.launcher.ui.widgets.StyleClockWidget.STYLES.map { (k, n) ->
-            IosAlert.Button((if (k == cur) "✓  " else "") + n) {
-                prefs.sp.edit().putString(com.nimbus.launcher.ui.widgets.StyleClockWidget.PREF, k).apply(); WidgetRegistry.refreshAll()
-            }
-        } + IosAlert.Button("Cancel", IosAlert.CANCEL)
-        IosAlert.show(this, "Clock Style", "Digits roll in when the minute changes. Two-tone, Rings and Segment use your accent colour.", buttons)
-    }
+    /** Clock Styles widget: faces and options, over the Home Screen. */
+    fun chooseClockStyle() = overlays.show(com.nimbus.launcher.ui.widgets.ClockSheet(this))
 
     /** World Clock widget: type up to four cities. */
     fun chooseWorldCities() {
@@ -1051,16 +1171,16 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     private fun limitPassed(key: String) = (limitGrace[key] ?: 0L) > android.os.SystemClock.elapsedRealtime()
     private fun passLimit(key: String) { limitGrace[key] = android.os.SystemClock.elapsedRealtime() + 20_000L }
 
-    fun launchApp(a: AppInfo, v: View?) {
+    fun launchApp(a: AppInfo, v: View?, shortcut: ShortcutInfo? = null) {
         // Bank-safe: banking apps block outside accessibility services and Developer options
         if (BuildConfig.GESTURES && !bankPrompted && com.nimbus.launcher.model.PayApps.isPayment(a.pkg, a.label) && SysActions.gestureServiceEnabled(this)) {
             bankPrompted = true
-            val dev = if (devOptionsOn()) "\n\nAlso turn off Developer options (Settings › Additional settings › Developer options), because most bank apps refuse to open while it's on." else ""
-            IosAlert.show(this, "Opening a banking app", "Many bank and UPI apps won't open while an accessibility service from outside the Play Store is on, like Tubelight Gestures (the Dynamic Island). Turn it off while you bank? Turn it back on any time in Settings › Setup & Home Style.$dev", listOf(
-                IosAlert.Button("Open Anyway", IosAlert.CANCEL) { launchApp(a, v) },
+            val dev = if (devOptionsOn()) "\n\nAlso turn off Developer options (Settings › Additional settings › Developer options), if your banking app requires it." else ""
+            IosAlert.show(this, "Opening a banking app", "Some bank and UPI apps restrict accessibility services like Tubelight Gestures. Turn it off while you bank? Turn it back on any time in Settings › Setup & Home Style.$dev", listOf(
+                IosAlert.Button("Open Anyway", IosAlert.CANCEL) { launchApp(a, v, shortcut) },
                 IosAlert.Button("Turn Off & Open") {
                     com.nimbus.launcher.service.GestureService.turnOff()
-                    Exec.main.postDelayed({ launchApp(a, v) }, 600)
+                    Exec.main.postDelayed({ launchApp(a, v, shortcut) }, 600)
                 }
             ))
             return
@@ -1070,24 +1190,24 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         if (limit > 0 && prefs.opensToday(a.key) >= limit && !limitPassed(a.key)) {
             IosAlert.show(this, "Daily limit reached", "You've opened ${a.label} ${prefs.opensToday(a.key)} times today. Your limit is $limit a day.", listOf(
                 IosAlert.Button("OK", IosAlert.CANCEL),
-                IosAlert.Button("Open Once More") { passLimit(a.key); launchApp(a, v) }
+                IosAlert.Button("Open Once More") { passLimit(a.key); launchApp(a, v, shortcut) }
             ))
             return
         }
         if (prefs.focusMode && (a.key in prefs.mindfulApps || limit > 0) && !limitPassed(a.key)) {
             IosAlert.show(this, "Stay focused?", "Focus Mode is on, and ${a.label} is one of your distracting apps.", listOf(
                 IosAlert.Button("Stay Focused", IosAlert.CANCEL),
-                IosAlert.Button("Open ${a.label}") { passLimit(a.key); launchApp(a, v) },
-                IosAlert.Button("Turn Focus Off") { toggleFocusMode(); launchApp(a, v) }
+                IosAlert.Button("Open ${a.label}") { passLimit(a.key); launchApp(a, v, shortcut) },
+                IosAlert.Button("Turn Focus Off") { toggleFocusMode(); launchApp(a, v, shortcut) }
             ))
             return
         }
         if (a.key in prefs.mindfulApps && !com.nimbus.launcher.ui.overlay.MindfulOverlay.inGrace(a.key)) {
-            overlays.show(com.nimbus.launcher.ui.overlay.MindfulOverlay(this, a) { launchApp(a, null) })
+            overlays.show(com.nimbus.launcher.ui.overlay.MindfulOverlay(this, a) { launchApp(a, null, shortcut) })
             return
         }
-        if (a.key in prefs.lockedApps) { authenticate(a.label) { launchAppNow(a, v) }; return }
-        launchAppNow(a, v)
+        if (a.key in prefs.lockedApps) { authenticate(a.label) { launchAppNow(a, v, shortcut) }; return }
+        launchAppNow(a, v, shortcut)
     }
 
     /** App Lock: fingerprint (or PIN) via the system BiometricPrompt before opening a locked app. */
@@ -1117,7 +1237,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         }
     }
 
-    private fun launchAppNow(a: AppInfo, v: View?) {
+    private fun launchAppNow(a: AppInfo, v: View?, shortcut: ShortcutInfo?) {
         val la = getSystemService(LauncherApps::class.java)
         var bounds: Rect? = null
         var opts: Bundle? = null
@@ -1135,24 +1255,13 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         prefs.countOpen(a.key)
         val wasNew = isNewApp(a)
         try {
-            la.startMainActivity(a.component, a.user, bounds, opts)
+            if (shortcut != null) la.startShortcut(shortcut, bounds, opts)
+            else la.startMainActivity(a.component, a.user, bounds, opts)
             model.stats.record(a.key)
             if (wasNew) { (v as? IconView)?.newDot = false; Exec.main.postDelayed({ if (bound) rebindPages(false) }, 800) }
         } catch (e: Exception) {
             toast("Unable to open ${a.label}")
         }
-    }
-
-    private fun launchShortcut(item: ShortcutItem) {
-        try {
-            getSystemService(LauncherApps::class.java).startShortcut(item.pkg, item.shortcutId, null, null, model.userFor(item.userSerial))
-        } catch (e: Exception) {
-            toast("Shortcut unavailable")
-        }
-    }
-
-    private fun startShortcut(si: ShortcutInfo) {
-        try { getSystemService(LauncherApps::class.java).startShortcut(si, null, null) } catch (e: Exception) { toast("Shortcut unavailable") }
     }
 
     // ---------------------------------------------------------------- IconHost
@@ -1166,7 +1275,11 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
                 if (f != null && f.large && key != null) model.app(key)?.let { launchApp(it, v) } ?: openFolder(v)
                 else openFolder(v)
             }
-            IconView.Kind.SHORTCUT -> (v.item as? ShortcutItem)?.let { launchShortcut(it) }
+            IconView.Kind.SHORTCUT -> when (val item = v.item) {
+                is ShortcutItem -> HomeShortcuts.launch(this, item)
+                is ActionItem -> if (HomeActions.known(item.action)) performAction(item.action)
+                else -> {}
+            }
         }
     }
 
@@ -1216,9 +1329,9 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
                 entries += MenuEntry("Remove Folder", Glyph.MINUS, destructive = true) { confirmRemove(f) }
             }
             IconView.Kind.SHORTCUT -> {
-                val s = v.item as? ShortcutItem ?: return
+                val s = v.item ?: return
                 entries += MenuEntry("Edit Home Screen", Glyph.GRID) { enterEditMode() }
-                entries += MenuEntry("Remove Bookmark", Glyph.MINUS, destructive = true) { confirmRemove(s) }
+                entries += MenuEntry(if (s is ActionItem) "Remove Action" else "Remove Bookmark", Glyph.MINUS, destructive = true) { confirmRemove(s) }
             }
         }
         overlays.show(ContextMenuOverlay(this, anchor, v.iconBitmap(), entries))
@@ -1232,12 +1345,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     }
 
     private fun appMenuEntries(a: AppInfo, container: IconView.Container, v: IconView?, entries: ArrayList<MenuEntry>) {
-        val shortcuts = model.shortcutsFor(a)
-        for (si in shortcuts) {
-            val icon = try { getSystemService(LauncherApps::class.java).getShortcutIconDrawable(si, DisplayMetrics.DENSITY_XHIGH) } catch (e: Exception) { null }
-            entries += MenuEntry((si.shortLabel ?: si.longLabel ?: "").toString(), Glyph.STAR, icon = icon) { startShortcut(si) }
-        }
-        if (entries.isNotEmpty()) entries.last().groupEnd = true
+        HomeShortcuts.append(this, a, entries)
         if (SysActions.usageAccessGranted(this)) {
             val ms = try {
                 val usm = getSystemService(android.app.usage.UsageStatsManager::class.java)
@@ -1254,6 +1362,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         else if (model.layout.findApp(a.key) == null) entries += MenuEntry("Add to Home Screen", Glyph.PLUS) {
             if (model.addToHome(a.key)) toast("Added to Home Screen")
         }
+        if (container == IconView.Container.LIBRARY) entries += com.nimbus.launcher.ui.pages.AppGroupMenu.entry(this, a)
         entries += MenuEntry("Rename", Glyph.EDIT) { renameApp(a) }
         entries += MenuEntry("Share App", Glyph.SHARE) {
             val send = Intent(Intent.ACTION_SEND).setType("text/plain")
@@ -1293,7 +1402,6 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         if (w.item.kind == Widgets.SCREENTIME && !SysActions.usageAccessGranted(this)) entries += MenuEntry("Allow Usage Access", Glyph.HOURGLASS) { SysActions.requestUsageAccess(this) }
         if (w.item.kind == Widgets.SCREENTIME) entries += MenuEntry("Open Digital Wellbeing", Glyph.HOURGLASS) { openDigitalWellbeing() }
         when (w.item.kind) {
-            Widgets.STYLECLOCK -> entries += MenuEntry("Clock Style", Glyph.EDIT) { chooseClockStyle() }
             Widgets.WORLDCLOCK -> entries += MenuEntry("Choose Cities", Glyph.LOCATION) { chooseWorldCities() }
             Widgets.COUNTDOWN -> entries += MenuEntry("Set Countdown", Glyph.CALENDAR) { editCountdown() }
             Widgets.CHECKLIST -> {
@@ -1318,7 +1426,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         if ((w.item.kind == Widgets.CALENDAR || w.item.kind == Widgets.GLANCE) && checkSelfPermission(android.Manifest.permission.READ_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             entries += MenuEntry("Show My Events", Glyph.CALENDAR) { requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR), 44) }
         w.widget?.menu()?.let { entries += it }
-        val sizes = Widgets.sizes(w.item.kind).filter { it.first <= profile.cols && it.second <= profile.rows }
+        val sizes = Widgets.sizes(w.item.kind).flatMap { (sx, sy) -> if (sx == 4 && profile.cols > 4) listOf(4 to sy, profile.cols to sy) else listOf(sx to sy) }
+            .filter { it.first <= profile.cols && it.second <= profile.rows }
         if (sizes.size > 1 && !prefs.lockLayout) entries += MenuEntry("Resize Widget", Glyph.WIDGET) { chooseWidgetSize(w.item, sizes) }
         entries += MenuEntry("Edit Home Screen", Glyph.GRID) { enterEditMode() }
         entries += MenuEntry("Remove Widget", Glyph.MINUS, destructive = true) { confirmRemove(w.item) }
@@ -1399,7 +1508,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
 
     fun enterEditMode() {
         exitReach()
-        if (editMode) return
+        if (editMode || !bound) return // nothing to arrange before the saved layout is there
         if (prefs.lockLayout) { toast("Home Screen layout is locked (Tubelight Settings › Home Screen)"); return }
         editMode = true
         if (!workspace.isHomePage(workspace.currentPage)) workspace.snapToPage(workspace.homeStart)
@@ -1409,11 +1518,55 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             it.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             it.hide(WindowInsets.Type.statusBars())
         }
-        editBar.visibility = View.VISIBLE
-        editBar.alpha = 0f
-        editBar.animate().alpha(1f).setDuration(200).start()
-        pageViews.forEach { it.showEmptyHint = true }
+        for (bar in listOf(arrangeTop, arrangeBottom)) {
+            bar.animate().cancel()
+            bar.visibility = View.VISIBLE
+            bar.alpha = 0f
+            bar.animate().alpha(1f).setDuration(200).start()
+        }
+        fitToBars()
         startWiggle()
+    }
+
+    /** Makes room for the Arrange bars, or takes the whole screen back. */
+    private fun fitToBars() {
+        profile = currentProfile()
+        applyProfileToViews()
+        rebindPages(true)
+    }
+
+    /** A new page at the end. It stays only if something is put on it. */
+    private fun addPage() {
+        if (!editMode) return
+        val pages = model.layout.pages
+        if (pages.last().isNotEmpty()) { pages.add(mutableListOf()); rebindPages(false) }
+        else toast("This page is empty. Add something to keep it")
+        workspace.post { workspace.snapToPage(workspace.homeStart + pages.size - 1) }
+    }
+
+    private fun chooseGrid() {
+        val offered = GridFit.offered(restProfile.spec, prefs.sp.getBoolean("fit_large", false))
+        IosAlert.show(this, "Grid", "Columns × rows. Anything that no longer fits moves to the next page.", offered.map { (c, r) ->
+            IosAlert.Button((if (c == prefs.gridCols && r == prefs.gridRows) "✓  " else "") + "$c × $r") {
+                // One change, so the layout is fitted to the new grid once
+                prefs.sp.edit().putInt(Prefs.K.GRID_COLS, c).putInt(Prefs.K.GRID_ROWS, r).apply()
+            }
+        } + IosAlert.Button("Cancel", IosAlert.CANCEL))
+    }
+
+    /** Puts a new item in the first free place of the page you're on, and follows it if that page was full. */
+    fun placeOnPage(item: Item): Boolean {
+        if (!model.loaded || prefs.lockLayout) { toast("Home Screen layout is locked (Tubelight Settings › Home Screen)"); return false }
+        val lay = model.layout
+        if (lay.pages.isEmpty()) lay.pages.add(mutableListOf())
+        lay.pages[currentHomeIndex().coerceIn(0, lay.pages.size - 1)].add(item)
+        model.normalize()
+        model.saveLayout()
+        rebindPages(true)
+        library?.markDirty()
+        val page = lay.pageIndexOf(item)
+        if (page >= 0 && page != currentHomeIndex()) workspace.post { workspace.snapToPage(workspace.homeStart + page) }
+        return lay.containerOf(item) != null
     }
 
     fun exitEditMode() {
@@ -1421,15 +1574,15 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         editMode = false
         setEditingFlags(false)
         window.insetsController?.show(WindowInsets.Type.statusBars())
-        editBar.animate().alpha(0f).setDuration(160).withEndAction { editBar.visibility = View.GONE }.start()
+        for (bar in listOf(arrangeTop, arrangeBottom)) bar.animate().alpha(0f).setDuration(160).withEndAction { bar.visibility = View.GONE }.start()
         stopWiggle()
-        pageViews.forEach { it.showEmptyHint = false }
         model.normalize()
         model.saveLayout()
-        rebindPages(true)
+        fitToBars()
     }
 
     private fun setEditingFlags(on: Boolean) {
+        notch?.invalidate() // it draws nothing while arranging
         WidgetRegistry.refreshAll() // Empty Space shows its outline only while editing
         for (cl in pageViews) for (v in cl.allViews()) {
             (v as? IconView)?.editing = on
@@ -1479,15 +1632,13 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             ))
             is WidgetItem -> IosAlert.show(this, "Remove “${Widgets.title(item.kind)}”?", "Removing this widget will not delete any data.", listOf(
                 IosAlert.Button("Cancel", IosAlert.CANCEL),
-                IosAlert.Button("Remove", IosAlert.DESTRUCTIVE) {
-                    if (item.appWidgetId >= 0) try { widgetHost.deleteAppWidgetId(item.appWidgetId) } catch (_: Exception) {}
-                    removeItem(item)
-                }
+                IosAlert.Button("Remove", IosAlert.DESTRUCTIVE) { removeItem(item) }
             ))
             is ShortcutItem -> IosAlert.show(this, "Remove “${item.label}”?", null, listOf(
                 IosAlert.Button("Cancel", IosAlert.CANCEL),
-                IosAlert.Button("Remove", IosAlert.DESTRUCTIVE) { model.unpinShortcut(item); removeItem(item) }
+                IosAlert.Button("Remove", IosAlert.DESTRUCTIVE) { removeItem(item) }
             ))
+            is ActionItem -> removeItem(item) // nothing is lost, and Undo is right there
         }
     }
 
@@ -1498,12 +1649,39 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         ))
     }
 
+    /** Takes an item off Home. For five seconds Undo puts it back where it was; only then is it really let go. */
     private fun removeItem(item: Item) {
+        val slot = model.layout.slotOf(item) ?: return
+        undoPill.settle()
         model.layout.remove(item)
+        afterEdit()
+        undoPill.show(onUndo = {
+            if (!model.layout.restore(item, slot)) { release(item); toast("It's already on Home") }
+            else {
+                afterEdit()
+                val page = model.layout.pageIndexOf(item)
+                if (page >= 0 && workspace.isHomePage(workspace.currentPage)) workspace.post { workspace.snapToPage(workspace.homeStart + page) }
+            }
+        }, onExpire = { release(item) })
+    }
+
+    private fun afterEdit() {
         model.normalize()
         model.saveLayout()
+        model.noteIfEmptied()
         rebindPages(true)
         library?.markDirty()
+    }
+
+    /** Gives back what Android or another app was holding for an item that is gone for good. */
+    private fun release(item: Item) {
+        if (model.layout.holds(item)) return
+        when (item) {
+            is WidgetItem -> if (item.appWidgetId >= 0 && item.appWidgetId !in com.nimbus.launcher.model.HomeUndo.widgetIds(this))
+                try { widgetHost.deleteAppWidgetId(item.appWidgetId) } catch (_: Exception) {}
+            is ShortcutItem -> model.unpinShortcut(item)
+            else -> {}
+        }
     }
 
     private fun hideApp(a: AppInfo) {
@@ -1512,6 +1690,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         model.layout.allItems().filterIsInstance<FolderItem>().forEach { it.apps.remove(a.key) }
         model.normalize()
         model.saveLayout()
+        model.noteIfEmptied()
         rebindPages(true)
         library?.markDirty()
         overlays.find<FolderOverlay>()?.dismiss()
@@ -1610,7 +1789,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
 
     private fun cleanOrphanWidgets() {
         try {
-            val used = model.layout.widgetIds().toSet()
+            // Ids of the layout that Settings can still bring back stay too
+            val used = model.layout.widgetIds().toSet() + com.nimbus.launcher.model.HomeUndo.widgetIds(this)
             for (id in widgetHost.appWidgetIds) if (id !in used && id != pendingWidgetId) widgetHost.deleteAppWidgetId(id)
         } catch (_: Exception) {}
     }
@@ -1619,6 +1799,8 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         when (requestCode) {
+            com.nimbus.launcher.ui.widgets.PhotoWidget.REQUEST -> if (resultCode == RESULT_OK)
+                com.nimbus.launcher.ui.widgets.PhotoWidget.receive(this, data?.data)
             REQ_BIND_WIDGET -> if (resultCode == RESULT_OK) configureOrAdd() else cancelPendingWidget()
             REQ_CONFIG_WIDGET -> if (resultCode == RESULT_OK) addPendingWidget() else cancelPendingWidget()
             REQ_VOICE -> if (resultCode == RESULT_OK) onVoice(data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull())
@@ -1642,7 +1824,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         app.applyGlobals()
         if (keys.any { it in setOf(K.GRID_COLS, K.GRID_ROWS, K.SHOW_LABELS, K.LABEL_SIZE, K.DOCK_ENABLED, K.DOCK_COUNT, K.ICON_SCALE) }) {
             model.normalize(); model.saveLayout(); recomputeProfile(force = true)
-        }
+        } else recomputeProfile() // notch strip, margins (does nothing when the sizes are the same)
         if (keys.any { it in setOf(K.ICON_SHAPE, K.ICON_STYLE, K.ICON_TINT, K.ICON_PACK) }) applyIconConfig(reload = true)
         if (keys.any { it in setOf(K.WALLPAPER_MODE, K.WALLPAPER_INDEX, K.WALLPAPER_DIM, K.GLASS_BLUR, K.WALLPAPER_VERSION) }) {
             applyWallpaperMode(); loadWallpaper()
@@ -1652,6 +1834,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             if (K.HIDDEN_APPS in keys) model.normalize()
             rebindPages(false)
             library?.markDirty()
+            if (workspace.hasLibrary && workspace.currentPage == workspace.childCount - 1) library?.onShown()
         }
         if (K.TODAY_CARDS in keys) today?.rebuild()
         if (K.HIGH_REFRESH in keys) applyRefreshRate()
@@ -1719,11 +1902,10 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     private var wizardOpen = false
 
     /**
-     * First-run setup: one permission at a time, each with Allow and Skip. It continues where it left
-     * off when you come back from a settings screen, then asks for your Home style.
+     * Only offer the Home role during setup. Optional permissions belong with the features that use them.
      */
     private fun setupWizard() {
-        if (isFinishing || wizardOpen || stopped || !overlays.isEmpty) return
+        if (isFinishing || isDestroyed || wizardOpen || stopped || !overlays.isEmpty || prefs.sp.getBoolean("wizard_done", false)) return
         fun step(id: String, title: String, msg: String, allow: () -> Unit) {
             wizardOpen = true
             IosAlert.show(this, title, msg, listOf(
@@ -1731,51 +1913,27 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
                 IosAlert.Button("Allow") { wizardSkipped += id; wizardOpen = false; allow() }
             ))
         }
-        val calOk = checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
-        val conOk = checkSelfPermission(android.Manifest.permission.READ_CONTACTS) == android.content.pm.PackageManager.PERMISSION_GRANTED
         when {
-            "home" !in wizardSkipped && !SysActions.isDefaultHome(this) -> step("home", "Welcome to Tubelight 1/6",
-                "Make Tubelight your Home app so the Home button, gestures and widgets work.") { SysActions.requestDefaultHome(this, REQ_DEFAULT_HOME) }
-            BuildConfig.GESTURES && "gest" !in wizardSkipped && !SysActions.gestureServiceEnabled(this) -> step("gest", "Dynamic Island 2/6",
-                "Turn on \"Tubelight Gestures\" in the next screen (Downloaded apps). It draws the Dynamic Island, wake and lock animations and double-tap to lock. Tubelight never reads your screen.") { SysActions.openAccessibilitySettings(this) }
-            BuildConfig.GESTURES && "notif" !in wizardSkipped && !SysActions.notificationAccessGranted(this) -> step("notif", "Notifications 3/6",
-                "Allow notification access for island pop-ups, the Notifications and Mail widgets, music controls and badges. Nothing leaves your phone.") { SysActions.openNotificationAccess(this) }
-            "usage" !in wizardSkipped && !SysActions.usageAccessGranted(this) -> step("usage", "Screen Time 4/6",
-                "Allow Usage access so Screen Time matches Digital Wellbeing and app suggestions learn what you use.") { SysActions.requestUsageAccess(this) }
-            "perm" !in wizardSkipped && (!calOk || !conOk) -> step("perm", "Calendar & Contacts 5/6",
-                "Show your next events in At a Glance and find people in Search. Android will ask you next.") {
-                requestPermissions(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.READ_CONTACTS), 45)
-            }
+            "home" !in wizardSkipped && !SysActions.isDefaultHome(this) -> step("home", "Welcome to Tubelight",
+                "Make Tubelight your Home app to use the Home button and app shortcuts. You can also explore first.") { SysActions.requestDefaultHome(this, REQ_DEFAULT_HOME) }
             "style" !in wizardSkipped -> {
                 wizardOpen = true
-                IosAlert.show(this, "Home Style 6/6", "How should your Home Screen look? You can change it any time in Settings › Setup & Home Style.", listOf(
+                IosAlert.show(this, "Home style", "How should your Home Screen look? You can change it any time in Settings › Setup & Home Style.", listOf(
+                    IosAlert.Button("Daylight (clock and music)") { wizardSkipped += "style"; wizardOpen = false; model.minimalHome(); setupWizard() },
+                    IosAlert.Button("Zpic (big thin clock)") { wizardSkipped += "style"; wizardOpen = false; model.presetHome(HomePreset.ZPIC); setupWizard() },
                     IosAlert.Button("iPhone (apps and widgets)") { wizardSkipped += "style"; wizardOpen = false; model.resetLayout(); prefs.sp.edit().putString("home_style", "ios").apply(); setupWizard() },
                     IosAlert.Button("Nothing (no app icons)") { wizardSkipped += "style"; wizardOpen = false; model.nothingHome(); prefs.sp.edit().putString("home_style", "nothing").apply(); setupWizard() },
                     IosAlert.Button("Pixel (clean, Material You)") { wizardSkipped += "style"; wizardOpen = false; applyPixelStyle(); setupWizard() },
-                    IosAlert.Button("Clean (widgets only)") { wizardSkipped += "style"; wizardOpen = false; model.cleanHome(BuildConfig.GESTURES); prefs.sp.edit().putString("home_style", "clean").apply(); setupWizard() },
+                    IosAlert.Button("Minimal (clock and app names)") { wizardSkipped += "style"; wizardOpen = false; model.presetHome(HomePreset.MINIMAL); setupWizard() },
+                    IosAlert.Button("Clean (widgets only)") { wizardSkipped += "style"; wizardOpen = false; model.cleanHome(BuildConfig.NOTIFICATIONS); prefs.sp.edit().putString("home_style", "clean").apply(); setupWizard() },
                     IosAlert.Button("Keep current", IosAlert.CANCEL) { wizardSkipped += "style"; wizardOpen = false; setupWizard() }
                 ))
             }
             else -> {
+                model.ensureDock()
                 prefs.sp.edit().putBoolean("wizard_done", true).apply()
                 toast("Tubelight is ready. Settings › Setup & Home Style to change anything")
             }
-        }
-    }
-
-    private fun onboarding() {
-        if (isFinishing) return
-        if (!SysActions.isDefaultHome(this)) {
-            IosAlert.show(this, "Welcome to Tubelight", "Make Tubelight your Home app so the Home button, gestures and app shortcuts work everywhere.", listOf(
-                IosAlert.Button("Later", IosAlert.CANCEL),
-                IosAlert.Button("Set as Default") { SysActions.requestDefaultHome(this, REQ_DEFAULT_HOME) }
-            ))
-        } else if (!prefs.sp.getBoolean("setup_shown", false)) {
-            prefs.sp.edit().putBoolean("setup_shown", true).apply()
-            IosAlert.show(this, "Welcome to Tubelight", "Pick your Home style (iPhone, Nothing or Clean) and turn on the Dynamic Island, notifications and Screen Time.", listOf(
-                IosAlert.Button("Later", IosAlert.CANCEL),
-                IosAlert.Button("Set Up") { openSettings("setup") }
-            ))
         }
     }
 

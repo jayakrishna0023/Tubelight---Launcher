@@ -55,7 +55,7 @@ class PayWidget(L: Launcher) : WidgetView(L) {
     override fun drawContent(c: Canvas, w: Float, h: Float) {
         appRects.clear(); secondRect.setEmpty()
         val pad = if (isSlim) 9f.dp else 14f.dp
-        val pillH = 46f.dp
+        val pillH = min(46f.dp, h * .37f)
         val pref = apps.firstOrNull()?.pkg
         second = actions.firstOrNull { it.glyph != Glyph.QR && it.app.pkg == pref }
         when {
@@ -82,18 +82,29 @@ class PayWidget(L: Launcher) : WidgetView(L) {
         p.color = if (primary) Palette.green else (ink and 0x00FFFFFF) or 0x1F000000
         c.drawRoundRect(r, r.height() / 2, r.height() / 2, p)
         val fg = if (primary) Color.WHITE else ink
-        val gs = min(r.height() * 0.44f, 20f.dp)
-        tp.textSize = 14f.sp; tp.typeface = Fonts.semibold
-        val maxT = r.width() - gs - 30f.dp
-        val tw = min(tp.measureText(label), maxT)
-        val x0 = r.centerX() - (gs + 8f.dp + tw) / 2
+        val gs = minOf(r.height() * .44f, r.width() * .23f, 20f.dp)
+        val gap = min(6f.dp, r.width() * .05f)
+        val room = r.width() - gs - gap - min(16f.dp, r.width() * .14f)
+        tp.typeface = face(Fonts.semibold)
+        tp.textSize = min(14f.sp, r.height() * .42f)
+        if (primary && tp.measureText(label) > room) {
+            tp.textSize = min(tp.textSize, maxOf(11f.dp, tp.textSize * (room - 1f) / tp.measureText(label)))
+        }
+        val caption = if (primary && tp.measureText(label) > room) "Scan" else label
+        val tw = min(tp.measureText(caption), room)
+        if (tw <= 0 || (primary && tp.measureText(caption) > room)) {
+            glyph(c, g, r.centerX(), r.centerY(), gs, fg, 2.2f)
+            return
+        }
+        val x0 = r.centerX() - (gs + gap + tw) / 2
         glyph(c, g, x0 + gs / 2, r.centerY(), gs, fg, 2.2f)
-        text(c, label, x0 + gs + 8f.dp, r.centerY() + 5f.sp, 14f.sp, fg, Fonts.semibold, maxW = maxT)
+        text(c, caption, x0 + gs + gap, r.centerY() - (tp.ascent() + tp.descent()) / 2,
+            tp.textSize, fg, Fonts.semibold, maxW = room)
     }
 
     private fun icons(c: Canvas, list: List<AppInfo>, l: Float, t: Float, r: Float, b: Float, labels: Boolean) {
         if (list.isEmpty()) {
-            text(c, "No UPI apps yet", (l + r) / 2, (t + b) / 2 + 5f.sp, 13f.sp, text2, Fonts.medium, Paint.Align.CENTER)
+            text(c, "No UPI apps yet", (l + r) / 2, (t + b) / 2 + 5f.dp, min(13f.sp, (r - l) * .124f), text2, Fonts.medium, Paint.Align.CENTER, r - l)
             return
         }
         val n = list.size

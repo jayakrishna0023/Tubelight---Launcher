@@ -23,6 +23,7 @@ import com.nimbus.launcher.util.Fonts
 import com.nimbus.launcher.util.Palette
 import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.sp
+import com.nimbus.launcher.util.haptic
 import kotlin.math.hypot
 import kotlin.math.max
 
@@ -46,7 +47,7 @@ class IconView(context: Context, private val host: IconHost) : View(context) {
     var folderRef: FolderItem? = null
 
     var label: String = ""
-        set(v) { field = v; ellipsized = null; contentDescription = v; invalidate() }
+        set(v) { field = v.replace('\n', ' '); ellipsized = null; contentDescription = v; invalidate() }
     var icon: Bitmap? = null
         set(v) { field = v; invalidate() }
     var folderIcons: List<Bitmap?> = emptyList()
@@ -104,7 +105,8 @@ class IconView(context: Context, private val host: IconHost) : View(context) {
     }
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val badgeText = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Fonts.semibold; textSize = 12f.sp
+        // Stays inside its pill with the largest system fonts too
+        color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Fonts.semibold; textSize = minOf(12f.sp, 15f.dp)
     }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val dimFilter = LightingColorFilter(0xFF9A9A9A.toInt(), 0)
@@ -115,7 +117,7 @@ class IconView(context: Context, private val host: IconHost) : View(context) {
 
     var labelSize: Float
         get() = labelPaint.textSize
-        set(v) { labelPaint.textSize = v; ellipsized = null; invalidate() }
+        set(v) { labelPaint.textSize = v; labelPaint.typeface = Fonts.styled(Fonts.medium); ellipsized = null; invalidate() }
 
     init {
         labelPaint.textSize = 12f.sp
@@ -125,10 +127,11 @@ class IconView(context: Context, private val host: IconHost) : View(context) {
     override fun onAttachedToWindow() { super.onAttachedToWindow(); if (kind == Kind.FOLDER) Glass.register(this) }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); Glass.unregister(this); removeCallbacks(longPressRunnable) }
 
-    private val labelBlock: Float get() = if (showLabel) 5.dp + labelPaint.textSize * 1.4f else 0f
+    /** Same arithmetic as [GridMath], so icons and widgets line up to the pixel. */
+    private val labelBlock: Int get() = if (showLabel) 5.dp + GridMath.labelHeight(labelPaint.textSize) else 0
 
-    fun iconLeft(): Float = (width - iconSize) / 2f
-    fun iconTop(): Float = max(0f, (height - (iconSize + labelBlock)) / 2f)
+    fun iconLeft(): Float = ((width - iconSize) / 2).toFloat()
+    fun iconTop(): Float = max(0, (height - (iconSize + labelBlock)) / 2).toFloat()
 
     /** Icon rect in this view's coordinates. */
     fun iconRect(out: RectF = RectF()): RectF {
@@ -141,7 +144,7 @@ class IconView(context: Context, private val host: IconHost) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) iconSize + 16.dp else MeasureSpec.getSize(widthMeasureSpec)
-        val wantH = (iconSize + labelBlock + 8.dp).toInt()
+        val wantH = iconSize + labelBlock + 8.dp
         val h = when (MeasureSpec.getMode(heightMeasureSpec)) {
             MeasureSpec.EXACTLY -> MeasureSpec.getSize(heightMeasureSpec)
             MeasureSpec.AT_MOST -> minOf(wantH, MeasureSpec.getSize(heightMeasureSpec))
@@ -364,7 +367,7 @@ class IconView(context: Context, private val host: IconHost) : View(context) {
             return
         }
         val text = if (badge > 99) "99+" else badge.toString()
-        val r = 10.5f.dp
+        val r = max(10.5f.dp, badgeText.textSize * 0.78f)
         val w = max(r * 2, badgeText.measureText(text) + 12f.dp)
         rect.set(cx - w / 2, cy - r, cx + w / 2, cy + r)
         canvas.drawRoundRect(rect, r, r, badgePaint)
@@ -473,7 +476,7 @@ class IconView(context: Context, private val host: IconHost) : View(context) {
         }
     }
 
-    private fun hapticFeedbackSafe() { performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS) }
+    private fun hapticFeedbackSafe() { haptic(android.view.HapticFeedbackConstants.LONG_PRESS) }
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {

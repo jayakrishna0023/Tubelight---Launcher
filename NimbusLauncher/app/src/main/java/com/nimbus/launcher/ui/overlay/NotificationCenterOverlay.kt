@@ -36,6 +36,7 @@ import com.nimbus.launcher.util.SysActions
 import com.nimbus.launcher.util.WRAP
 import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.sp
+import com.nimbus.launcher.util.haptic
 import java.util.Calendar
 import kotlin.math.abs
 
@@ -88,9 +89,9 @@ class NotificationCenterOverlay(L: Launcher) : Overlay(L) {
 
         val connected = BadgeService.instance != null
         if (!connected) {
-            col.addView(message(if (BuildConfig.GESTURES) "Allow notification access to see your notifications here." else "Notification Centre needs Tubelight Full (install it over USB)."))
-            col.addView(GlassButton(L, if (BuildConfig.GESTURES) "Allow Access" else "Learn More", null, Glass.Kind.BUTTON).apply {
-                setOnClickListener { if (BuildConfig.GESTURES) SysActions.openNotificationAccess(L) else { dismiss(false); L.promptGestureService() } }
+            col.addView(message(if (BuildConfig.NOTIFICATIONS) "Allow notification access to see your notifications here." else "Notification Centre needs the Notch or Full edition."))
+            col.addView(GlassButton(L, if (BuildConfig.NOTIFICATIONS) "Allow Access" else "Learn More", null, Glass.Kind.BUTTON).apply {
+                setOnClickListener { if (BuildConfig.NOTIFICATIONS) SysActions.openNotificationAccess(L) else { dismiss(false); L.openSettings("badges") } }
             }, LinearLayout.LayoutParams(170.dp, 42.dp).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = 12.dp })
             return
         }
@@ -131,7 +132,7 @@ class NotificationCenterOverlay(L: Launcher) : Overlay(L) {
         if (!clearArmed) { clearArmed = true; b.armed = true; b.requestLayout(); b.invalidate(); return }
         clearArmed = false
         try { BadgeService.instance?.cancelAllNotifications() } catch (_: Exception) {}
-        performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM)
+        haptic(android.view.HapticFeedbackConstants.CONFIRM)
         for (i in 0 until col.childCount) {
             val v = col.getChildAt(i)
             if (v is Card) v.animate().translationX(width.toFloat()).alpha(0f).setStartDelay((i * 25).toLong()).setDuration(Anim.d(240)).start()
@@ -256,7 +257,7 @@ class NotificationCenterOverlay(L: Launcher) : Overlay(L) {
         }
 
         private fun clear(dir: Int) {
-            performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            haptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
             animate().translationX(dir * width.toFloat()).alpha(0f).setDuration(Anim.d(180)).withEndAction {
                 try {
                     if (more > 0) BadgeService.instance?.let { s -> notifications().filter { it.packageName == pkg }.forEach { s.cancelNotification(it.key) } }

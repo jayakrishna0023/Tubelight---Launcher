@@ -441,7 +441,7 @@ class ControlCenterOverlay(L: Launcher) : Overlay(L) {
             val md = m?.metadata
             val title = md?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: if (BadgeStore_connected()) "Not Playing" else "Now Playing"
             val artist = md?.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                ?: if (m != null) appLabel(m.packageName) else if (!com.nimbus.launcher.BuildConfig.GESTURES) "Needs Tubelight Full" else if (BadgeStore_connected()) "" else "Tap to allow access"
+                ?: if (m != null) appLabel(m.packageName) else if (!com.nimbus.launcher.BuildConfig.NOTIFICATIONS) "Needs Notch or Full" else if (BadgeStore_connected()) "" else "Tap to allow access"
             val pad = 16f.dp
             paint.textAlign = Paint.Align.LEFT
             paint.color = Color.WHITE
@@ -469,7 +469,7 @@ class ControlCenterOverlay(L: Launcher) : Overlay(L) {
             if (e.actionMasked != MotionEvent.ACTION_UP) return true
             val m = media
             if (m == null) {
-                if (!com.nimbus.launcher.BuildConfig.GESTURES) { dismiss(false); L.promptGestureService(); return true }
+                if (!com.nimbus.launcher.BuildConfig.NOTIFICATIONS) { dismiss(false); L.openSettings("badges"); return true }
                 if (!BadgeStore_connected()) SysActions.openNotificationAccess(L) else loadMedia()
                 invalidate(); return true
             }

@@ -13,29 +13,40 @@ android {
         // Realme Narzo 50 Pro 5G ships with Android 12 (API 31), upgradable to Android 13.
         minSdk = 31
         targetSdk = 35
-        versionCode = 30
-        versionName = "3.0.0"
+        versionCode = 31
+        versionName = "3.1.0"
     }
 
-    // "standard": installable from WhatsApp / Files (no accessibility service, which Google Play Protect's
-    // India fraud-protection blocks for internet-sideloaded apps). "full": adds the accessibility service
-    // for double-tap lock / screenshot / recents; install it over USB with adb. Same package + key, so the
-    // full edition updates the standard one in place and keeps the layout.
+    // Editions can update one another when signed with the same key. Each
+    // service must also be individually enabled by the user in Android.
     flavorDimensions += "edition"
     productFlavors {
         create("standard") {
             dimension = "edition"
             isDefault = true
+            buildConfigField("boolean", "NOTIFICATIONS", "false")
+            buildConfigField("boolean", "GESTURES", "false")
+        }
+        create("notch") {
+            dimension = "edition"
+            buildConfigField("boolean", "NOTIFICATIONS", "true")
+            versionNameSuffix = "-notch"
             buildConfigField("boolean", "GESTURES", "false")
         }
         create("full") {
             dimension = "edition"
+            buildConfigField("boolean", "NOTIFICATIONS", "true")
             versionNameSuffix = "-full"
             buildConfigField("boolean", "GESTURES", "true")
         }
     }
 
     signingConfigs {
+        // The preview never needs the production signing key. Build hosts can
+        // supply the path of their existing Android debug keystore explicitly.
+        getByName("debug") {
+            providers.gradleProperty("previewDebugKey").orNull?.let { storeFile = file(it) }
+        }
         create("release") {
             // Private signing details live in keystore.properties (never committed). Without it, release builds use the debug key.
             val props = Properties()
@@ -62,6 +73,12 @@ android {
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("release")
+        }
+        // An installable side-by-side preview, with debugging disabled even on test devices.
+        create("preview") {
+            applicationIdSuffix = ".preview"
+            isDebuggable = false
+            signingConfig = signingConfigs.getByName("debug")
         }
         debug {
             signingConfig = signingConfigs.getByName("release")

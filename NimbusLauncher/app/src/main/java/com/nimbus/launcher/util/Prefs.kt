@@ -50,21 +50,11 @@ class Prefs(context: Context) {
     var iconPack by str(K.ICON_PACK, "")
     var badgeStyle by str(K.BADGE_STYLE, "count")
 
-    // Dynamic Island (Full edition: drawn by the Tubelight Gestures accessibility overlay)
+    // Home-only notch. Receipt permissions are stored separately per device.
     var islandEnabled by bool(K.ISLAND, true)
+    /** Empty notch when nothing is happening. Off unless chosen: a saved choice is kept. */
     var islandIdle by bool(K.ISLAND_IDLE, true)
     var islandMusic by bool(K.ISLAND_MUSIC, true)
-    var islandNotifs by bool(K.ISLAND_NOTIFS, true)
-    var islandCharging by bool(K.ISLAND_CHARGING, true)
-    /** Fine position of the island around the camera, in dp (calibration). */
-    var islandDx by int(K.ISLAND_DX, 0)
-    var islandDy by int(K.ISLAND_DY, 0)
-    /** Camera ring size in percent. */
-    var islandSize by int(K.ISLAND_SIZE, 100)
-    /** Live Activities in the island: calls, timers, navigation, downloads, headphones, low battery. */
-    var islandLive by bool(K.ISLAND_LIVE, true)
-    /** Hide realme's pop-up banner while the island shows new notifications (needs WRITE_SECURE_SETTINGS). */
-    var islandOnlyPopups by bool("island_only_popups", true)
 
     /** Your own names for apps (key -> name). */
     fun appRename(key: String): String? = try {
@@ -113,7 +103,7 @@ class Prefs(context: Context) {
     var gPinchIn by str(K.G_PINCH_IN, "edit")
     var gPinchOut by str(K.G_PINCH_OUT, "widgets")
     var gTwoUp by str(K.G_TWO_UP, "control")
-    var gTwoDown by str(K.G_TWO_DOWN, "notifcenter")
+    var gTwoDown by str(K.G_TWO_DOWN, if (com.nimbus.launcher.BuildConfig.NOTIFICATIONS) "notifcenter" else "notifications")
     var gTwoLeft by str(K.G_TWO_LEFT, "paylog")
     var gTwoRight by str(K.G_TWO_RIGHT, "money")
 
@@ -283,12 +273,6 @@ class Prefs(context: Context) {
         const val ISLAND = "island"
         const val ISLAND_IDLE = "island_idle"
         const val ISLAND_MUSIC = "island_music"
-        const val ISLAND_NOTIFS = "island_notifs"
-        const val ISLAND_CHARGING = "island_charging"
-        const val ISLAND_DX = "island_dx2"
-        const val ISLAND_DY = "island_dy2"
-        const val ISLAND_SIZE = "island_size2"
-        const val ISLAND_LIVE = "island_live"
         const val G_SWIPE_DOWN_LEFT = "g_swipe_down_left"
         const val G_SWIPE_LEFT = "g_swipe_left"
         const val G_SWIPE_RIGHT = "g_swipe_right"

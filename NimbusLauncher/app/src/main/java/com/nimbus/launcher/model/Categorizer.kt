@@ -79,3 +79,44 @@ object Categorizer {
         }
     }
 }
+
+/** Your own choices of group for apps (hold an app in App Pages), kept as app key -> group name. */
+object AppGroups {
+    const val PREF = "app_groups"
+    const val MAX_NAME = 24
+
+    fun parse(json: String?): Map<String, String> = try {
+        val o = org.json.JSONObject(json ?: "{}")
+        val out = LinkedHashMap<String, String>()
+        for (k in o.keys()) cleanName(o.optString(k, ""))?.let { out[k] = it }
+        out
+    } catch (e: Exception) { emptyMap() }
+
+    /** [group] null = back to automatic. */
+    fun changed(json: String?, key: String, group: String?): String {
+        val all = LinkedHashMap(parse(json))
+        val name = group?.let { cleanName(it) }
+        if (name == null) all.remove(key) else all[key] = name
+        val o = org.json.JSONObject()
+        for ((k, v) in all) o.put(k, v)
+        return o.toString()
+    }
+
+    /** One line without control characters, or null when nothing is left. */
+    fun cleanName(s: String): String? = s.map { if (it.isISOControl()) ' ' else it }.joinToString("").trim().replace(Regex("\\s+"), " ").take(MAX_NAME).trim().ifEmpty { null }
+
+    /** Names to offer: the built-in groups, then your own in alphabetical order. */
+    fun names(overrides: Map<String, String>): List<String> = Categorizer.order + overrides.values.distinct().filter { it !in Categorizer.order }.sortedBy { it.lowercase() }
+
+    /**
+     * Sorts [items] into groups. The order never changes by itself: built-in groups in their fixed order, then your own by
+     * name, "Other" last; inside a group the items keep the order they came in. Empty groups are left out.
+     */
+    fun <T> group(items: List<T>, key: (T) -> String, automatic: (T) -> String, overrides: Map<String, String>): LinkedHashMap<String, List<T>> {
+        val by = items.groupBy { overrides[key(it)] ?: automatic(it).ifEmpty { Categorizer.OTHER } }
+        val out = LinkedHashMap<String, List<T>>()
+        val own = by.keys.filter { it !in Categorizer.order }.sortedBy { it.lowercase() }
+        for (g in Categorizer.order - Categorizer.OTHER + own + Categorizer.OTHER) by[g]?.let { out[g] = it }
+        return out
+    }
+}

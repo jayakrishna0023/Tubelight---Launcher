@@ -3,6 +3,11 @@
      Install this edition over USB (adb install -r), because Play Protect blocks accessibility apps
      sideloaded from WhatsApp / browsers / file managers in India. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <queries>
+        <intent>
+            <action android:name="android.provider.Telephony.SMS_DELIVER" />
+        </intent>
+    </queries>
     <application>
         <service
             android:name=".service.BadgeService"

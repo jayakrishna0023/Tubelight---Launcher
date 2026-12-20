@@ -119,7 +119,7 @@ class CellLayout(private val L: Launcher) : ViewGroup(L) {
         if (showEmptyHint && items.isEmpty()) {
             val p = L.profile
             dropPaint.color = 0x22FFFFFF
-            rf.set(p.gridLeft + 8f.dp, p.gridTop + 8f.dp, width - p.gridLeft - 8f.dp, p.gridBottom - 8f.dp)
+            rf.set(p.gridLeft + 8f.dp, p.gridTop + 8f.dp, p.gridLeft + p.gridWidth - 8f.dp, p.gridBottom - 8f.dp)
             canvas.drawRoundRect(rf, 28f.dp, 28f.dp, dropPaint)
         }
     }

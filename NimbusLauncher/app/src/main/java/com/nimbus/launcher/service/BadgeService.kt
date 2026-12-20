@@ -19,18 +19,22 @@ class BadgeService : NotificationListenerService() {
         instance = this
         BadgeStore.connected = true
         com.nimbus.launcher.media.NowPlaying.retry()
+        for (l in accessListeners) l()
         publish()
     }
 
     override fun onListenerDisconnected() {
+        Exec.main.removeCallbacks(recount)
         BadgeStore.connected = false
         if (instance === this) instance = null
+        com.nimbus.launcher.island.Receipts.pending.clear() // access was taken away: forget what came through it
+        for (l in accessListeners) l()
         super.onListenerDisconnected()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?, rankingMap: RankingMap?) {
         schedule()
-        if (sbn != null) for (l in postListeners) l(sbn, rankingMap)
+        if (sbn != null) com.nimbus.launcher.island.Receipts.posted(this, sbn, rankingMap)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) = schedule()
@@ -56,15 +60,16 @@ class BadgeService : NotificationListenerService() {
     }
 
     override fun onDestroy() {
+        Exec.main.removeCallbacks(recount)
         if (instance === this) instance = null
         BadgeStore.connected = false
+        for (l in accessListeners) l()
         super.onDestroy()
     }
 
     companion object {
         @Volatile var instance: BadgeService? = null
-        /** Dynamic Island: every newly posted notification (with ranking, to respect importance and Do Not Disturb). */
-        val postListeners = CopyOnWriteArrayList<(StatusBarNotification, RankingMap?) -> Unit>()
+        val accessListeners = CopyOnWriteArrayList<() -> Unit>()
         /** Notification Center: the set of active notifications changed. */
         val changeListeners = CopyOnWriteArrayList<() -> Unit>()
     }

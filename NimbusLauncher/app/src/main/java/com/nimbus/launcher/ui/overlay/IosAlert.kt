@@ -98,7 +98,7 @@ object IosAlert {
         }
         card.addView(body, LinearLayout.LayoutParams(MATCH, WRAP))
 
-        val horizontal = buttons.size == 2
+        val horizontal = buttons.size == 2 && activity.resources.configuration.fontScale <= 1.2f && buttons.all { it.text.length < 16 }
         val btnRow = LinearLayout(activity).apply { orientation = if (horizontal) LinearLayout.HORIZONTAL else LinearLayout.VERTICAL }
         val sepColor = if (dark) 0xFF48484A.toInt() else 0xFFC8C8CC.toInt()
         card.addView(View(activity).apply { setBackgroundColor(sepColor) }, LinearLayout.LayoutParams(MATCH, 1))
@@ -107,6 +107,8 @@ object IosAlert {
                 if (horizontal) LinearLayout.LayoutParams(1, MATCH) else LinearLayout.LayoutParams(MATCH, 1))
             val tv = TextView(activity).apply {
                 text = b.text
+                minHeight = 48.dp
+                setPadding(8.dp, 8.dp, 8.dp, 8.dp)
                 textSize = 17f
                 gravity = Gravity.CENTER
                 typeface = if (b.style == CANCEL) Fonts.semibold else Fonts.regular
@@ -119,10 +121,21 @@ object IosAlert {
                     b.action(text)
                 }
             }
-            btnRow.addView(tv, if (horizontal) LinearLayout.LayoutParams(0, 44.dp, 1f) else LinearLayout.LayoutParams(MATCH, 44.dp))
+            btnRow.addView(tv, if (horizontal) LinearLayout.LayoutParams(0, WRAP, 1f) else LinearLayout.LayoutParams(MATCH, WRAP))
         }
         card.addView(btnRow, LinearLayout.LayoutParams(MATCH, WRAP))
-        scrim.addView(card, FrameLayout.LayoutParams(270.dp, WRAP, Gravity.CENTER))
+        // Large fonts and shorter screens must still be able to reach the final action.
+        scrim.setOnApplyWindowInsetsListener { view, insets ->
+            val safe = insets.getInsets(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout() or android.view.WindowInsets.Type.ime())
+            view.setPadding(safe.left + 12.dp, safe.top + 8.dp, safe.right + 12.dp, safe.bottom + 8.dp)
+            insets
+        }
+        val viewport = android.widget.ScrollView(activity).apply {
+            isVerticalScrollBarEnabled = true
+            addView(card, FrameLayout.LayoutParams(MATCH, WRAP))
+        }
+        val width = minOf(if (buttons.size > 3) 340.dp else 288.dp, (activity.resources.configuration.screenWidthDp - 24).coerceAtLeast(160).dp)
+        scrim.addView(viewport, FrameLayout.LayoutParams(width, WRAP, Gravity.CENTER))
         root.addView(scrim, FrameLayout.LayoutParams(MATCH, MATCH))
         scrim.alpha = 0f
         card.scaleX = 1.15f; card.scaleY = 1.15f

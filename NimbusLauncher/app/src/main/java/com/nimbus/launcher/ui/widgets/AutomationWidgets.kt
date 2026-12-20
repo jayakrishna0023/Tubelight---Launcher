@@ -46,6 +46,7 @@ import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.safeStart
 import com.nimbus.launcher.util.sp
 import com.nimbus.launcher.util.toast
+import com.nimbus.launcher.util.haptic
 import java.util.Calendar
 import kotlin.math.abs
 import kotlin.math.min
@@ -231,7 +232,7 @@ class SmartStackWidget(L: Launcher) : WidgetView(L) {
     private fun chooseManually(target: Int, d: Int, start: Float) {
         manualIndex = target
         manualUntil = System.currentTimeMillis() + HOLD
-        performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        haptic(HapticFeedbackConstants.CLOCK_TICK)
         go(target, d, start, true)
     }
 
@@ -353,7 +354,7 @@ abstract class RoundButtonsWidget(L: Launcher) : WidgetView(L) {
                 val i = pressed
                 pressed = -1
                 if (!L.editMode && abs(e.x - dx0) < touchSlop && abs(e.y - dy0) < touchSlop) {
-                    if (i >= 0) { performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY); press(i) } else onTapOutside(e.x, e.y)
+                    if (i >= 0) { haptic(HapticFeedbackConstants.VIRTUAL_KEY); press(i) } else onTapOutside(e.x, e.y)
                 }
                 invalidate()
             }

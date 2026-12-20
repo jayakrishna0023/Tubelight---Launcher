@@ -30,6 +30,7 @@ import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.sp
 import com.nimbus.launcher.util.toast
 import com.nimbus.launcher.util.safeStart
+import com.nimbus.launcher.util.haptic
 import java.util.Calendar
 import java.util.Collections
 import java.util.Locale
@@ -43,7 +44,7 @@ object WidgetRegistry {
     private val views: MutableSet<WidgetView> = Collections.newSetFromMap(WeakHashMap())
     fun add(v: WidgetView) { views.add(v) }
     fun remove(v: WidgetView) { views.remove(v) }
-    fun refreshAll() { for (v in views.toList()) v.refresh() }
+    fun refreshAll() { for (v in views.toList()) { v.applyLook(); v.refresh() } }
     fun trimAll() { for (v in views.toList()) v.trim() }
 
     fun create(L: Launcher, kind: String): WidgetView? = when (kind) {
@@ -76,6 +77,8 @@ object WidgetRegistry {
         Widgets.GAME -> GameWidget(L)
         Widgets.CHECKLIST -> ChecklistWidget(L)
         Widgets.MONEY -> com.nimbus.launcher.money.MoneyWidget(L)
+        "minimal_clock" -> MinimalClockWidget(L)
+        "minimal_search" -> MinimalSearchWidget(L)
         Widgets.PINNED -> PinnedAppsWidget(L)
         Widgets.INTENTION -> IntentionWidget(L)
         Widgets.SHELF -> ShelfWidget(L)
@@ -96,6 +99,20 @@ object WidgetRegistry {
 @SuppressLint("ViewConstructor")
 abstract class WidgetView(protected val L: Launcher) : View(L) {
     var radius = 22f.dp
+    private var outline = false
+    private var tactile = false
+    private val border = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.5f.dp }
+
+    internal fun applyLook() {
+        val prefs = L.prefs.sp
+        if (this !is SearchWidget) radius = prefs.getInt("widget_corner", 22).coerceIn(6, 32).toFloat().dp
+        Fonts.choice = prefs.getString("widget_font", "default") ?: "default"
+        outline = prefs.getBoolean("widget_outline", false)
+        tactile = prefs.getBoolean("widget_haptic", false)
+        invalidate()
+    }
+
+    protected fun face(base: android.graphics.Typeface) = Fonts.styled(base)
     protected val p = Paint(Paint.ANTI_ALIAS_FLAG)
     protected val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
     protected val rf = RectF()
@@ -129,7 +146,7 @@ abstract class WidgetView(protected val L: Launcher) : View(L) {
     /** Frees cached drawing when Android is short on memory. */
     open fun trim() { contentNode.discardDisplayList(); contentDirty = true }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); WidgetRegistry.add(this); Glass.register(this); refresh() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); WidgetRegistry.add(this); Glass.register(this); applyLook(); refresh() }
     override fun onDetachedFromWindow() { super.onDetachedFromWindow(); WidgetRegistry.remove(this); Glass.unregister(this) }
 
     open fun refresh() = invalidate()
@@ -137,14 +154,23 @@ abstract class WidgetView(protected val L: Launcher) : View(L) {
     override fun onDraw(canvas: Canvas) {
         val w = width.toFloat(); val h = height.toFloat()
         if (!plainBackground) Glass.draw(canvas, this, 0f, 0f, w, h, radius, Glass.Kind.WIDGET)
-        if (!canvas.isHardwareAccelerated || width <= 0 || height <= 0) { drawContent(canvas, w, h); return }
-        if (contentDirty || !contentNode.hasDisplayList() || contentNode.width != width || contentNode.height != height) {
-            contentNode.setPosition(0, 0, width, height)
-            val rc = contentNode.beginRecording(width, height)
-            try { drawContent(rc, w, h) } finally { contentNode.endRecording() }
-            contentDirty = false
+        if (width <= 0 || height <= 0) return
+        if (!plainBackground) Glass.shade(tp)
+        if (!canvas.isHardwareAccelerated) drawContent(canvas, w, h)
+        else {
+            if (contentDirty || !contentNode.hasDisplayList() || contentNode.width != width || contentNode.height != height) {
+                contentNode.setPosition(0, 0, width, height)
+                val rc = contentNode.beginRecording(width, height)
+                try { drawContent(rc, w, h) } finally { contentNode.endRecording() }
+                contentDirty = false
+            }
+            canvas.drawRenderNode(contentNode)
         }
-        canvas.drawRenderNode(contentNode)
+        if (outline && !plainBackground) {
+            border.color = (Palette.accent and 0x00FFFFFF) or 0x99000000.toInt()
+            val d = border.strokeWidth / 2
+            canvas.drawRoundRect(d, d, w - d, h - d, radius - d, radius - d, border)
+        }
     }
 
     abstract fun drawContent(c: Canvas, w: Float, h: Float)
@@ -155,9 +181,11 @@ abstract class WidgetView(protected val L: Launcher) : View(L) {
 
     protected val ink get() = Glass.widgetText
     protected val text2 get() = Glass.widgetText2
+    /** The accent colour where it must stand out on the card. */
+    protected val accentInk get() = Glass.accentOnCard
 
     protected fun text(c: Canvas, s: String, x: Float, y: Float, size: Float, color: Int, tf: android.graphics.Typeface = Fonts.regular, align: Paint.Align = Paint.Align.LEFT, maxW: Float = 0f) {
-        tp.textSize = size; tp.color = color; tp.typeface = tf; tp.textAlign = align
+        tp.textSize = size; tp.color = Glass.onCard(color); tp.typeface = face(tf); tp.textAlign = align
         val str = if (maxW > 0) TextUtils.ellipsize(s, tp, maxW, TextUtils.TruncateAt.END).toString() else s
         c.drawText(str, x, y, tp)
     }
@@ -180,10 +208,16 @@ abstract class WidgetView(protected val L: Launcher) : View(L) {
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(e: MotionEvent): Boolean {
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start() }
+            MotionEvent.ACTION_DOWN -> {
+                downX = e.x; downY = e.y
+                if (!com.nimbus.launcher.util.Anim.reduceMotion) animate().scaleX(0.97f).scaleY(0.97f).setDuration(90).start()
+            }
             MotionEvent.ACTION_UP -> {
                 animate().scaleX(1f).scaleY(1f).setDuration(160).start()
-                if (abs(e.x - downX) < slop && abs(e.y - downY) < slop && !L.editMode) onTap(e.x, e.y)
+                if (abs(e.x - downX) < slop && abs(e.y - downY) < slop && !L.editMode) {
+                    if (tactile) haptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                    onTap(e.x, e.y)
+                }
             }
             MotionEvent.ACTION_CANCEL -> animate().scaleX(1f).scaleY(1f).setDuration(160).start()
         }
@@ -641,15 +675,15 @@ class WeatherWidget(L: Launcher) : WidgetView(L) {
         val d = WeatherStore.data
         val pad = 15f.dp
         // Sky tint like iOS Weather: blue by day, navy at night
-        if (!Glass.solidWidgets) {
+        if (Glass.widgetLook == "glass") {
             val day = d?.isDay ?: true
             sky.shader = android.graphics.LinearGradient(0f, 0f, 0f, h,
                 if (day) 0x664A90E2 else 0x66142850, if (day) 0x332E6FD8 else 0x330B1530, android.graphics.Shader.TileMode.CLAMP)
             rf.set(0f, 0f, w, h)
             c.drawRoundRect(rf, radius, radius, sky)
         }
-        val white = if (Glass.solidWidgets) ink else Color.WHITE
-        val white2 = if (Glass.solidWidgets) text2 else 0xCCFFFFFF.toInt()
+        val white = if (Glass.widgetLook != "glass") ink else Color.WHITE
+        val white2 = if (Glass.widgetLook != "glass") text2 else 0xCCFFFFFF.toInt()
         if (d == null) {
             glyph(c, Glyph.CLOUD_SUN, pad + 14f.dp, pad + 14f.dp, 28f.dp, 0xFFFFE27A.toInt())
             text(c, "Weather", pad, h * 0.62f, 18f.sp, white, Fonts.semibold)
@@ -697,7 +731,7 @@ class MusicWidget(L: Launcher) : WidgetView(L) {
     override fun onAttachedToWindow() { super.onAttachedToWindow(); com.nimbus.launcher.media.NowPlaying.addListener(L, listener) }
     override fun onDetachedFromWindow() { com.nimbus.launcher.media.NowPlaying.removeListener(listener); super.onDetachedFromWindow() }
 
-    private fun access(): Boolean = com.nimbus.launcher.BuildConfig.GESTURES && SysActions.notificationAccessGranted(L)
+    private fun access(): Boolean = com.nimbus.launcher.BuildConfig.NOTIFICATIONS && SysActions.notificationAccessGranted(L)
 
     /** Slim (4x1) has room for previous / play / next; Mini (2x1) only for play. */
     private val wideSlim get() = width > 250.dp
@@ -723,10 +757,10 @@ class MusicWidget(L: Launcher) : WidgetView(L) {
     }
 
     private fun texts(tr: com.nimbus.launcher.media.NowPlaying.Track?): Pair<String, String> {
-        val title = tr?.title ?: if (!com.nimbus.launcher.BuildConfig.GESTURES || !access()) MA.label(L) else "Not Playing"
+        val title = tr?.title ?: if (!com.nimbus.launcher.BuildConfig.NOTIFICATIONS || !access()) MA.label(L) else "Not Playing"
         val sub = tr?.artist?.ifEmpty { null } ?: when {
             tr != null -> appName(tr.pkg)
-            !com.nimbus.launcher.BuildConfig.GESTURES -> "Needs Tubelight Full"
+            !com.nimbus.launcher.BuildConfig.NOTIFICATIONS -> "Needs Notch or Full"
             !access() -> "Tap to allow music access"
             else -> "Tap to open ${MA.label(L)}"
         }
@@ -779,15 +813,15 @@ class MusicWidget(L: Launcher) : WidgetView(L) {
         val tx = artRect.right + (if (mini) 8f.dp else 10f.dp)
         val tw = (w - tx - ctrlW - pad).coerceAtLeast(10f.dp)
         val t1 = if (mini && tr == null) MA.label(L) else title
-        val t2 = if (mini && tr == null) (if (com.nimbus.launcher.BuildConfig.GESTURES && !access()) "Allow access" else "Not playing") else sub
+        val t2 = if (mini && tr == null) (if (com.nimbus.launcher.BuildConfig.NOTIFICATIONS && !access()) "Allow access" else "Not playing") else sub
         text(c, t1, tx, h / 2 - 2f.dp, if (mini) 13f.sp else 14f.sp, ink, Fonts.semibold, maxW = tw)
         text(c, t2, tx, h / 2 + 14f.dp, if (mini) 11f.sp else 11.5f.sp, text2, maxW = tw)
         if (mini) {
             if (tr != null) {
                 val cx = w - pad - 13f.dp; val cy = h / 2
-                p.color = if (Glass.solidWidgets) Palette.accent else 0x33FFFFFF
+                p.color = Glass.buttonFill
                 c.drawCircle(cx, cy, 13f.dp, p)
-                glyph(c, if (tr.playing) Glyph.PAUSE else Glyph.PLAY, cx, cy, 14f.dp, Color.WHITE, 2.6f)
+                glyph(c, if (tr.playing) Glyph.PAUSE else Glyph.PLAY, cx, cy, 14f.dp, Glass.buttonInk, 2.6f)
             }
         } else {
             progress(c, tx, tx + tw, h - pad + 2f.dp, tr, thin = true)
@@ -811,9 +845,9 @@ class MusicWidget(L: Launcher) : WidgetView(L) {
     }
 
     private fun playButton(c: Canvas, cx: Float, cy: Float, tr: com.nimbus.launcher.media.NowPlaying.Track?) {
-        p.color = if (Glass.solidWidgets) Palette.accent else 0x33FFFFFF
+        p.color = Glass.buttonFill
         c.drawCircle(cx, cy, 15f.dp, p)
-        glyph(c, if (tr?.playing == true) Glyph.PAUSE else Glyph.PLAY, cx, cy, 16f.dp, Color.WHITE, 2.6f)
+        glyph(c, if (tr?.playing == true) Glyph.PAUSE else Glyph.PLAY, cx, cy, 16f.dp, Glass.buttonInk, 2.6f)
     }
 
     private val names = HashMap<String, String>()
@@ -826,7 +860,7 @@ class MusicWidget(L: Launcher) : WidgetView(L) {
     override fun onTap(x: Float, y: Float) {
         val NP = com.nimbus.launcher.media.NowPlaying
         val tr = NP.track
-        if (!com.nimbus.launcher.BuildConfig.GESTURES) { openMusicApp(); return }
+        if (!com.nimbus.launcher.BuildConfig.NOTIFICATIONS) { openMusicApp(); return }
         if (!access()) { SysActions.openNotificationAccess(L); return }
         if (tr == null) { openMusicApp(); return }
         val w = width.toFloat(); val h = height.toFloat()
@@ -846,7 +880,7 @@ class MusicWidget(L: Launcher) : WidgetView(L) {
             }
             else -> NP.open(L)
         }
-        performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+        haptic(android.view.HapticFeedbackConstants.CLOCK_TICK)
         Exec.main.postDelayed({ invalidate() }, 250)
     }
 }

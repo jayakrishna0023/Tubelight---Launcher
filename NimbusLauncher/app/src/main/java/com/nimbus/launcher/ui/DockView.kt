@@ -10,7 +10,7 @@ import com.nimbus.launcher.model.Item
 import com.nimbus.launcher.util.Anim
 import kotlin.math.sin
 
-/** Frosted-glass dock holding up to 4 (or 5) icons, centered like iOS. */
+/** Frosted-glass dock. Its icons sit on the grid's own columns when the counts match, otherwise evenly centred. */
 @SuppressLint("ViewConstructor")
 class DockView(private val L: Launcher) : ViewGroup(L) {
     var items: MutableList<Item> = mutableListOf()
@@ -49,20 +49,19 @@ class DockView(private val L: Launcher) : ViewGroup(L) {
     fun viewFor(id: Long): View? = views[id]
     fun allViews(): Collection<View> = views.values
 
-    private fun slotWidth(): Int = (width - 2 * L.profile.dockMarginH) / L.profile.dockMax.coerceAtLeast(1)
+    private fun slotWidth(count: Int = items.size): Int = L.profile.math.dockSlot(count)
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
         setMeasuredDimension(w, h)
-        val slot = (w - 2 * L.profile.dockMarginH) / L.profile.dockMax.coerceAtLeast(1)
+        val slot = slotWidth()
         for (v in views.values) v.measure(MeasureSpec.makeMeasureSpec(slot, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
     }
 
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         val slot = slotWidth()
-        val n = items.size
-        val start = (width - n * slot) / 2
+        val start = L.profile.math.dockStart(items.size)
         var i = 0
         for (it in items) {
             val v = views[it.id] ?: continue
@@ -84,20 +83,19 @@ class DockView(private val L: Launcher) : ViewGroup(L) {
 
     override fun onDraw(canvas: Canvas) {
         val p = L.profile
-        val m = p.dockMarginH.toFloat()
-        Glass.draw(canvas, this, m, 0f, width - m, height.toFloat(), p.dockRadius, Glass.Kind.DOCK)
+        Glass.draw(canvas, this, p.dockLeft.toFloat(), 0f, p.dockRight.toFloat(), height.toFloat(), p.dockRadius, Glass.Kind.DOCK)
     }
 
     /** Insertion index for an x position (dock-local) when the dock would hold [count] items. */
     fun indexForX(x: Float, count: Int): Int {
-        val slot = slotWidth()
-        val start = (width - count * slot) / 2f
+        val slot = slotWidth(count)
+        val start = L.profile.math.dockStart(count)
         return ((x - start) / slot).toInt().coerceIn(0, (count - 1).coerceAtLeast(0))
     }
 
     fun itemAt(x: Float): Item? {
         val slot = slotWidth()
-        val start = (width - items.size * slot) / 2f
+        val start = L.profile.math.dockStart(items.size)
         val idx = ((x - start) / slot).toInt()
         return items.getOrNull(if (x < start) -1 else idx)
     }

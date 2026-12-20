@@ -1,4 +1,55 @@
-# Tubelight Launcher — an iOS-style, highly customizable Android launcher
+# Tubelight Launcher for Android 12 and later
+
+## Version 3.1.0
+
+[Download the release and SHA-256 checksums](https://github.com/jayakrishna0023/Tubelight---Launcher/releases/tag/v3.1.0)
+
+Choose **Notch** for Home music and incoming payment alerts. The three APKs share the regular Tubelight package, `com.nimbus.launcher`. Install one edition. The separate preview and its data stay independent.
+
+**Upgrade compatibility** — The published APKs use the same Android development certificate as the v3.0.0 APKs in this repository. These are optimized release builds with debugging disabled. They cannot update installations signed with the original v2.9.x key. If Android reports a signature conflict, keep your existing installation and back up your settings before deciding whether to switch. Uninstalling deletes local app data.
+
+| Edition | Home and Money | Optional notification access | Optional accessibility service |
+| --- | --- | --- | --- |
+| Standard | Yes | No | No |
+| **Notch** | Yes | Music, chosen payment sources, badges and notification widgets | No |
+| Full | Yes | Same as Notch | Lock, Recents and screenshots |
+
+### Make Home your own
+
+Browse seven layout diagrams sized for your grid. Tap one to review the change before applying it. Use the shortcuts at the top of Settings for Layouts, Style, Island and Shake. In Shake, enable the gesture to test sensitivity without opening a payment app.
+
+- **Settings → Layouts & Shortcuts** adds a preset to the front of your existing pages. Use **Daylight** for a stacked clock, agenda, record player and a single strip for Search, Pay and Apps. **Payments** puts Money and quick actions together. Undo is available until another layout change.
+- **Settings → Setup & Home Style** also offers a single-page Zpic style and a Minimal layout with pinned app names. Those choices replace the current pages. The design takes inspiration from [Zpic Launcher](https://github.com/SAKTHIVEL280/zpic-launcher). Pixel, iPhone, Nothing and Clean remain available.
+- Hold an empty area to arrange Home. Pin a launcher action or hold an app to see the shortcuts it provides. Android may require Tubelight as the default Home app for app-specific shortcuts.
+- In **App Pages**, switch between app names, an icon grid or groups. Use **Fit This Phone** to preview grid changes and adjust margins and dock spacing. **Look & Feel** includes 20 clock faces. **Wallpaper** includes 15 new designs alongside the original ten.
+
+### Pay and keep a log
+
+Open **Settings → Money**, use the Pay shortcut, or share text or a UPI link to **Pay & Log**. To launch it by shaking your unlocked phone on Home, enable **Shake for Pay & Log** in Money. The default two-finger gestures go left for Pay & Log and right for history. Your custom gestures take precedence.
+
+Enter the rupee amount and purpose. Save a manual entry or open a supported payment app. With a UPI ID you can review the amount and recipient before leaving Tubelight. Complete any transaction in the payment app. The launcher records a pending entry until you mark it paid. Pending entries stay out of the spending total.
+
+**Money** includes monthly budgets, daily charts, purpose filters, search and entry editing. Set a device lock to require authentication. The local log uses Android Keystore and AES-GCM. It is excluded from backups and lost on uninstall. **Privacy → Export CSV** creates a readable copy at a destination you choose. Treat that file as private.
+
+### Keep the notch small
+
+The notch only appears on Home. It uses no overlay or accessibility permission. **Settings → Dynamic Island** controls the idle pill, music and receipt previews. In Notch or Full, Android notification access covers notifications across apps. Enable it only if you want those features. Select individual trusted sources before receipt alerts can appear. Hide amounts if you share your screen.
+
+Supported English payment notifications can appear when you return to Home within ten minutes. The waiting list is in memory. An alert can be incomplete, duplicated or forged. **Verify the deposit in your bank app.** Automatic logging is off by default. If you enable it, review entries marked as automatic. Tubelight never requests your UPI PIN.
+
+### Build and verify
+
+From `NimbusLauncher` with JDK 17 or 21 and Android SDK 35, run the following on Windows.
+
+```powershell
+.\gradlew.bat assembleRelease testStandardReleaseUnitTest testNotchReleaseUnitTest testFullReleaseUnitTest
+```
+
+Release APKs are in `app/build/outputs/apk/<edition>/release/`. Configure your own signing key in `keystore.properties` for distribution. Without it the build uses the local Android development certificate. Keep that certificate and private key secure for future updates.
+
+## Earlier releases and changelog
+
+The installation notes and island behavior below describe older versions.
 
 Original design inspired by iOS 26 "Liquid Glass"; no Apple assets are used. Android 12+.
 

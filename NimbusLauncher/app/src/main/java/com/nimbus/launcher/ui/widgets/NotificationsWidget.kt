@@ -42,7 +42,7 @@ open class NotificationsWidget(L: Launcher) : WidgetView(L) {
     override fun onAttachedToWindow() { super.onAttachedToWindow(); BadgeService.changeListeners.addIfAbsent(listener) }
     override fun onDetachedFromWindow() { BadgeService.changeListeners.remove(listener); super.onDetachedFromWindow() }
 
-    private fun access() = com.nimbus.launcher.BuildConfig.GESTURES && SysActions.notificationAccessGranted(L)
+    private fun access() = com.nimbus.launcher.BuildConfig.NOTIFICATIONS && SysActions.notificationAccessGranted(L)
 
     override fun refresh() {
         val svc = BadgeService.instance
@@ -101,7 +101,7 @@ open class NotificationsWidget(L: Launcher) : WidgetView(L) {
 
     override fun onTap(x: Float, y: Float) {
         if (!access()) {
-            if (!com.nimbus.launcher.BuildConfig.GESTURES) L.promptGestureService() else SysActions.openNotificationAccess(L)
+            if (!com.nimbus.launcher.BuildConfig.NOTIFICATIONS) L.openSettings("badges") else SysActions.openNotificationAccess(L)
             return
         }
         val it = rows.firstOrNull { r -> r.first.contains(x, y) }?.second

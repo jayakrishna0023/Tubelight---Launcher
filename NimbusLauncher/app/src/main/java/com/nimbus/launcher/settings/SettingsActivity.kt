@@ -39,7 +39,6 @@ import com.nimbus.launcher.util.SystemInfo
 import com.nimbus.launcher.util.WRAP
 import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.toast
-import com.nimbus.launcher.wallpaper.Wallpapers
 import org.json.JSONObject
 
 /** iOS Settings-style configuration app for Tubelight. */
@@ -63,20 +62,29 @@ class SettingsActivity : Activity() {
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Palette.groupedBg) }
         navBar = FrameLayout(this).apply { setBackgroundColor(Palette.groupedBg) }
         navBack = TextView(this).apply {
+            maxWidth = 74.dp
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
             textSize = 17f; setTextColor(Palette.accent); gravity = Gravity.CENTER_VERTICAL
             setPadding(8.dp, 0, 16.dp, 0)
             setOnClickListener { pop() }
         }
-        navTitle = TextView(this).apply { textSize = 17f; typeface = Fonts.semibold; setTextColor(Palette.text); gravity = Gravity.CENTER }
-        navBar.addView(navTitle, FrameLayout.LayoutParams(MATCH, 44.dp, Gravity.BOTTOM).apply { leftMargin = 90.dp; rightMargin = 90.dp })
+        navTitle = TextView(this).apply {
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setAutoSizeTextTypeUniformWithConfiguration(12, 17, 1, android.util.TypedValue.COMPLEX_UNIT_SP)
+            textSize = 17f; typeface = Fonts.semibold; setTextColor(Palette.text); gravity = Gravity.CENTER }
+        navBar.addView(navTitle, FrameLayout.LayoutParams(MATCH, 44.dp, Gravity.BOTTOM).apply { leftMargin = 74.dp; rightMargin = 74.dp })
         navBar.addView(navBack, FrameLayout.LayoutParams(WRAP, 44.dp, Gravity.BOTTOM or Gravity.START))
         root.addView(navBar, LinearLayout.LayoutParams(MATCH, 44.dp))
         container = FrameLayout(this)
         root.addView(container, LinearLayout.LayoutParams(MATCH, 0, 1f))
         setContentView(root)
         root.setOnApplyWindowInsetsListener { _, ins ->
-            val t = ins.getInsets(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout()).top
-            val b = ins.getInsets(WindowInsets.Type.navigationBars() or WindowInsets.Type.ime()).bottom
+            val safe = ins.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            root.setPadding(safe.left, 0, safe.right, 0)
+            val t = safe.top
+            val b = maxOf(safe.bottom, ins.getInsets(WindowInsets.Type.ime()).bottom)
             insetTop = t
             navBar.layoutParams = navBar.layoutParams.apply { height = 44.dp + t }
             container.setPadding(0, 0, 0, b)
@@ -117,7 +125,7 @@ class SettingsActivity : Activity() {
         val (id, title) = stack.last()
         val view = build(id)
         navTitle.text = if (id == "root") "" else title
-        navBack.text = if (stack.size > 1) "‹ " + stack[stack.size - 2].second else ""
+        navBack.text = "\u2039 Back"
         navBack.visibility = if (stack.size > 1) View.VISIBLE else View.INVISIBLE
         val old = if (container.childCount > 0) container.getChildAt(0) else null
         container.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -142,7 +150,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun titleFor(id: String) = when (id) {
-        "money" -> "Money"; "extras" -> "Layouts & Shortcuts"; "look" -> "Look & Feel"; "fit" -> "Fit This Phone"
+        "shake" -> "Shake for Pay & Log"; "money" -> "Money"; "extras" -> "Layouts & Shortcuts"; "look" -> "Look & Feel"; "fit" -> "Fit This Phone"
         "home" -> "Home Screen"; "dock" -> "Dock"; "icons" -> "App Icons"; "wallpaper" -> "Wallpaper"
         "appearance" -> "Appearance"; "gestures" -> "Gestures"; "today" -> "Today View"; "library" -> "App Pages"
         "search" -> "Search"; "badges" -> "Notification Badges"; "hidden" -> "Hidden Apps"; "performance" -> "Performance"
@@ -170,6 +178,7 @@ class SettingsActivity : Activity() {
         id == "effects" -> effectsPage()
         id == "applock" -> appLockPage()
         id == "island" -> IslandSettings.build(this, ui)
+        id == "shake" -> MoneySettings.shakePage(this, ui)
         id == "money" -> MoneySettings.build(this, ui)
         id == "extras" -> HomeExtrasSettings.build(this, ui)
         id == "look" -> LookSettings.build(this, ui)
@@ -189,7 +198,33 @@ class SettingsActivity : Activity() {
     private fun rootPage(): View {
         val (sv, col) = ui.page()
         ui.largeTitle(col, "Settings")
-        val card = ui.group(col, topGap = false)
+        SettingsSearch.attach(this, ui, col)
+        val shortcuts = LinearLayout(this)
+        fun shortcut(name: String, icon: Glyph, tint: Int, page: String) {
+            shortcuts.addView(TextView(this).apply {
+                text = name
+                gravity = Gravity.CENTER
+                typeface = Fonts.medium
+                textSize = 13f
+                setTextColor(Palette.text)
+                val symbol = com.nimbus.launcher.util.GlyphDrawable(icon, tint)
+                symbol.setBounds(0, 0, 24.dp, 24.dp)
+                setCompoundDrawables(null, symbol, null, null)
+                compoundDrawablePadding = 6.dp
+                setPadding(2.dp, 12.dp, 2.dp, 12.dp)
+                minHeight = 72.dp
+                background = android.graphics.drawable.RippleDrawable(
+                    android.content.res.ColorStateList.valueOf((tint and 0xffffff) or 0x22000000),
+                    null, android.graphics.drawable.ColorDrawable(Color.WHITE))
+                setOnClickListener { push(page) }
+            }, LinearLayout.LayoutParams(0, WRAP, 1f))
+        }
+        shortcut("Layouts", Glyph.GRID, Palette.blue, "extras")
+        shortcut("Style", Glyph.PALETTE, Palette.pink, "look")
+        shortcut("Island", Glyph.SPARKLE, Palette.purple, "island")
+        shortcut("Shake", Glyph.VIBRATE, Palette.indigo, "shake")
+        ui.custom(ui.group(col, topGap = false), shortcuts, 4.dp, 0)
+        val card = ui.group(col)
         val isDefault = SysActions.isDefaultHome(this)
         val iconBmp = drawableBitmap(R_ICON)
         ui.row(card, null, 0, "Tubelight Launcher", null, false, bitmap = iconBmp,
@@ -198,12 +233,10 @@ class SettingsActivity : Activity() {
             SysActions.requestDefaultHome(this, 1)
         }
 
-        val missing = setupMissing()
         val g0 = ui.group(col)
-        ui.row(g0, Glyph.SPARKLE, Palette.purple, "Setup & Home Style", if (missing == 0) "All set" else "$missing to turn on",
-            titleColor = if (missing == 0) Palette.text else Palette.accent) { push("setup") }
+        ui.row(g0, Glyph.SPARKLE, Palette.purple, "Setup & Home Style") { push("setup") }
 
-        val g1 = ui.group(col)
+        val g1 = ui.group(col, "Home and appearance")
         ui.row(g1, Glyph.GRID, Palette.blue, "Home Screen", "${prefs.gridCols}×${prefs.gridRows}") { push("home") }
         ui.row(g1, Glyph.APPS, Palette.orange, "Layouts & Shortcuts") { push("extras") }
         ui.row(g1, Glyph.DOCK, Palette.indigo, "Dock", if (prefs.dockEnabled) "${prefs.dockCount} icons" else "Off") { push("dock") }
@@ -213,7 +246,7 @@ class SettingsActivity : Activity() {
         ui.row(g1, Glyph.SPARKLE, Palette.pink, "Look & Feel") { push("look") }
         ui.row(g1, Glyph.PHONE, Palette.blue, "Fit This Phone") { push("fit") }
 
-        val g2 = ui.group(col)
+        val g2 = ui.group(col, "Actions and navigation")
         ui.row(g2, Glyph.SPARKLE, Palette.graphite, "Dynamic Island", if (prefs.islandEnabled) "On" else "Off") { push("island") }
         ui.row(g2, Glyph.QR, Palette.green, "Money") { push("money") }
         ui.row(g2, Glyph.MOON, Palette.indigo, "Modes & Automation", com.nimbus.launcher.util.Modes.title(com.nimbus.launcher.util.Modes.current(this))) { push("modes") }
@@ -222,18 +255,18 @@ class SettingsActivity : Activity() {
         ui.row(g2, Glyph.APPS, Palette.indigo, "App Pages", if (prefs.libraryEnabled) "On" else "Off") { push("library") }
         ui.row(g2, Glyph.SEARCH, Palette.gray, "Search", SearchEngine.engineName(prefs.searchEngine)) { push("search") }
 
-        val g3 = ui.group(col)
+        val g3 = ui.group(col, "Privacy and focus")
         ui.row(g3, Glyph.BELL, Palette.red, "Notification Badges", if (SysActions.notificationAccessGranted(this)) "On" else "Off") { push("badges") }
         ui.row(g3, Glyph.EYE_OFF, Palette.graphite, "Hidden Apps", prefs.hiddenApps.size.toString()) { push("hidden") }
         ui.row(g3, Glyph.FINGERPRINT, Palette.green, "App Lock", prefs.lockedApps.size.toString()) { push("applock") }
         ui.row(g3, Glyph.HOURGLASS, Palette.indigo, "Mindful Pause & Focus", if (prefs.focusMode) "Focus on" else if (prefs.mindfulApps.isEmpty()) "Off" else prefs.mindfulApps.size.toString()) { push("mindful") }
 
-        val g4 = ui.group(col)
+        val g4 = ui.group(col, "Device and performance")
         ui.row(g4, Glyph.SPEED, Palette.green, "Performance", animLabel(prefs.animSpeed)) { push("performance") }
         ui.row(g4, Glyph.SHIELD, Palette.green, "Keep Tubelight Running", if (prefs.homeGuard) "On" else "Off") { push("keepalive") }
         ui.row(g4, Glyph.HEART, Palette.green, "Device Care") { startActivity(Intent(this, OptimizerActivity::class.java)) }
 
-        val g5 = ui.group(col)
+        val g5 = ui.group(col, "Manage Tubelight")
         ui.row(g5, Glyph.DOWNLOAD, Palette.blue, "Backup & Restore") { push("backup") }
         ui.row(g5, Glyph.REFRESH, Palette.orange, "Restart Launcher") { SysActions.restartLauncher(this) }
         ui.row(g5, Glyph.INFO, Palette.gray, "About") { push("about") }
@@ -243,12 +276,8 @@ class SettingsActivity : Activity() {
 
     private fun homePage(): View {
         val (sv, col) = ui.page()
-        val grids = listOf(4 to 5, 4 to 6, 5 to 6, 5 to 7)
         val g = ui.group(col, "Layout")
-        val seg = IosSegmented(this, grids.map { "${it.first}×${it.second}" })
-        seg.selected = grids.indexOf(prefs.gridCols to prefs.gridRows).coerceAtLeast(1)
-        seg.onChange = { i -> prefs.gridCols = grids[i].first; prefs.gridRows = grids[i].second }
-        ui.custom(g, seg)
+        ui.row(g, Glyph.GRID, Palette.blue, "Grid & spacing", "${prefs.gridCols}\u00d7${prefs.gridRows}") { push("fit") }
         ui.switchRow(g, Glyph.LOCK, Palette.red, "Lock Home Screen Layout", prefs.lockLayout) { prefs.lockLayout = it }
         ui.row(g, Glyph.MIRROR, Palette.indigo, "Page Transition", effectLabel(prefs.pageEffect)) { push("effects") }
         ui.switchRow(g, Glyph.CLOCK, Palette.orange, "Live Clock & Calendar Icons", prefs.dynamicIcons, "The Clock icon ticks and Calendar shows today's date") { prefs.dynamicIcons = it }
@@ -308,7 +337,7 @@ class SettingsActivity : Activity() {
         ui.row(g3, Glyph.SPARKLE, Palette.blue, "Clean Up Home Screen", subtitle = "Only widgets and the dock; every app moves to the App Library", chevron = false) {
             IosAlert.show(this, "Clean Up Home Screen?", "All app icons leave your Home Screen and live in the App Library (swipe up). Weather, Music and other live widgets fill the first page. Apps stay installed.", listOf(
                 IosAlert.Button("Cancel", IosAlert.CANCEL),
-                IosAlert.Button("Clean Up") { app.model.cleanHome(BuildConfig.GESTURES); bump(); toast("Home Screen cleaned up") }
+                IosAlert.Button("Clean Up") { app.model.cleanHome(BuildConfig.NOTIFICATIONS); bump(); toast("Home Screen cleaned up") }
             ))
         }
         ui.row(g3, null, 0, "Reset Home Screen Layout", titleColor = Palette.red, chevron = false) {
@@ -404,18 +433,10 @@ class SettingsActivity : Activity() {
             toast("Getting today's photo…"); DW.apply(this) { ok -> toast(if (ok) "Wallpaper updated" else "Couldn't get the photo. Check your internet.") }
         }
         ui.footer(col, "Inspired by Olauncher. Only bing.com is contacted, once a day, and only when this is on.")
-        ui.header(col, "Tubelight wallpapers")
-        val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        val (sw, sh) = 104.dp to 200.dp
-        var row: LinearLayout? = null
-        Wallpapers.all.forEachIndexed { i, spec ->
-            if (i % 3 == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_HORIZONTAL }; grid.addView(row, LinearLayout.LayoutParams(MATCH, WRAP).apply { bottomMargin = 12.dp }) }
-            val selected = prefs.wallpaperMode == "builtin" && prefs.wallpaperIndex == i
-            val thumb = Thumb(Wallpapers.render(spec, sw / 2, sh / 2), spec.name, selected)
-            thumb.setOnClickListener { prefs.wallpaperMode = "builtin"; prefs.wallpaperIndex = i; bump(Prefs.K.WALLPAPER_VERSION); refresh() }
-            row?.addView(thumb, LinearLayout.LayoutParams(sw, sh + 22.dp).apply { leftMargin = 6.dp; rightMargin = 6.dp })
+        com.nimbus.launcher.wallpaper.WallpaperGallery.add(this, col, ui, prefs) {
+            bump(Prefs.K.WALLPAPER_VERSION)
+            refresh()
         }
-        col.addView(grid)
         val g = ui.group(col)
         ui.row(g, Glyph.WALLPAPER, Palette.cyan, "Choose from Photos", if (prefs.wallpaperMode == "photo") "In use" else null) { pickPhoto() }
         ui.checkRow(g, "Use System Wallpaper", prefs.wallpaperMode == "system", "Shows your current Realme wallpaper (less glass blur)") {
@@ -451,9 +472,7 @@ class SettingsActivity : Activity() {
             prefs.materialYou = it; app.applyGlobals(); recreate()
         }
         val g3 = ui.group(col, "Widgets")
-        ui.checkRow(g3, "Liquid Glass", prefs.widgetStyle == "glass") { prefs.widgetStyle = "glass"; refresh() }
-        ui.checkRow(g3, "Solid", prefs.widgetStyle == "solid") { prefs.widgetStyle = "solid"; refresh() }
-        ui.checkRow(g3, "Material You (Pixel)", prefs.widgetStyle == "material") { prefs.widgetStyle = "material"; refresh() }
+        ui.row(g3, Glyph.SHAPE, Palette.indigo, "Widget look", com.nimbus.launcher.ui.WidgetLook.ALL.firstOrNull { it.first == prefs.widgetStyle }?.second) { push("look") }
         val g4 = ui.group(col)
         ui.switchRow(g4, Glyph.EYE, Palette.gray, "Reduce Transparency", prefs.reduceTransparency, "Solid panels instead of blur. Saves a little battery.") { prefs.reduceTransparency = it }
         return sv
@@ -499,7 +518,7 @@ class SettingsActivity : Activity() {
         Prefs.K.G_PINCH_IN -> "edit"
         Prefs.K.G_PINCH_OUT -> "widgets"
         Prefs.K.G_TWO_UP -> "control"
-        Prefs.K.G_TWO_DOWN -> "notifcenter"
+        Prefs.K.G_TWO_DOWN -> if (BuildConfig.NOTIFICATIONS) "notifcenter" else "notifications"
         Prefs.K.G_TWO_LEFT -> "paylog"
         Prefs.K.G_TWO_RIGHT -> "money"
         else -> if (BuildConfig.GESTURES) "lock" else "none"
@@ -509,10 +528,15 @@ class SettingsActivity : Activity() {
         val (sv, col) = ui.page()
         val g = ui.group(col, "Home screen gestures")
         for ((k, n) in gestureKeys) ui.row(g, null, 0, n, actionLabel(gestureValue(k))) { push("gesture:$k") }
+        val gh = ui.group(col)
+        ui.switchRow(gh, Glyph.GESTURE, Palette.orange, "Live Hint", prefs.sp.getBoolean(com.nimbus.launcher.ui.GestureHintView.PREF, true),
+            "A small tab shows what a swipe or pinch will do and fills up as you go. Move your fingers back to cancel.") {
+            prefs.sp.edit().putBoolean(com.nimbus.launcher.ui.GestureHintView.PREF, it).apply()
+        }
         if (!BuildConfig.GESTURES) {
             val g2 = ui.group(col, "Lock screen & screenshots")
             ui.row(g2, Glyph.LOCK, Palette.blue, "Get Tubelight Full", subtitle = "Adds double-tap lock, Recents and Screenshot") { showFullEditionHelp() }
-            ui.footer(col, "Google Play Protect blocks accessibility features in apps installed from WhatsApp, a browser or Files, so this edition leaves them out. Install Tubelight Full from a PC over USB to add them; your Home Screen stays as it is.")
+            ui.footer(col, "These optional actions use accessibility. Other gestures work without it.")
             return sv
         }
         val g2 = ui.group(col, "Accessibility")
@@ -523,22 +547,16 @@ class SettingsActivity : Activity() {
     }
 
     internal fun showFullEditionHelp() {
-        val cmd = "adb install -r NimbusLauncher-Full.apk"
         IosAlert.show(this, "Tubelight Full",
-            "1. On the phone: Settings › About phone › tap Build number 7 times, then Developer options › USB debugging ON.\n2. Connect to your PC and run:\n$cmd\n3. Then Settings › Accessibility › Tubelight Gestures › ON.\n\nInstalling over USB is allowed; your layout and settings are kept.",
-            listOf(
-                IosAlert.Button("Copy Command") {
-                    getSystemService(android.content.ClipboardManager::class.java).setPrimaryClip(android.content.ClipData.newPlainText("adb", cmd)); toast("Copied")
-                },
-                IosAlert.Button("OK", IosAlert.CANCEL)
-            ))
+            "Full includes an optional accessibility service for locking the screen, recent apps and screenshots. Some payment apps restrict these services. Choose Notch for music and payment alerts without accessibility.",
+            listOf(IosAlert.Button("OK", IosAlert.CANCEL)))
     }
 
     private fun gestureChoicePage(k: String): View {
         val (sv, col) = ui.page()
         val g = ui.group(col, gestureTitle(k))
         val cur = gestureValue(k)
-        val needsFull = setOf("lock", "recents", "notifcenter")
+        val needsFull = setOf("lock", "recents", "screenshot")
         val side = k == Prefs.K.G_SWIPE_LEFT || k == Prefs.K.G_SWIPE_RIGHT
         if (side) ui.checkRow(g, if (k == Prefs.K.G_SWIPE_LEFT) "App Library (default)" else "Today View (default)", cur == "page") { prefs.sp.edit().putString(k, "page").apply(); refresh() }
         for ((a, n) in actions) {
@@ -547,10 +565,14 @@ class SettingsActivity : Activity() {
         }
         if (side) {
             ui.footer(col, if (k == Prefs.K.G_SWIPE_LEFT) "Swipe left on your last Home Screen page (from the middle to the left)." else "Swipe right on your first Home Screen page (from the middle to the right).")
-            val g2 = ui.group(col, "Or open an app")
-            for (a in app.model.visibleApps) {
-                ui.checkRow(g2, a.label, cur == "app:" + a.key || (cur == "pkg:" + a.pkg && !a.isWork), bitmap = app.model.icon(a.key)) { prefs.sp.edit().putString(k, "app:" + a.key).apply(); refresh() }
-            }
+        }
+        val g2 = ui.group(col, "Or open an app")
+        if (!app.model.loaded) {
+            ui.row(g2, Glyph.HOURGLASS, Palette.gray, "Loading your apps", chevron = false)
+            HomeExtrasSettings.whenHomeReady(this) { if (!isDestroyed && !isFinishing) refresh() }
+        }
+        for (a in app.model.visibleApps) {
+            ui.checkRow(g2, a.label, cur == "app:" + a.key || (cur == "pkg:" + a.pkg && !a.isWork), bitmap = app.model.icon(a.key)) { prefs.sp.edit().putString(k, "app:" + a.key).apply(); refresh() }
         }
         return sv
     }
@@ -595,16 +617,14 @@ class SettingsActivity : Activity() {
 
     private fun badgesPage(): View {
         val (sv, col) = ui.page()
-        if (!BuildConfig.GESTURES) {
-            val g0 = ui.group(col)
-            ui.row(g0, Glyph.BELL, Palette.red, "Get Tubelight Full", subtitle = "Adds red badges and Now Playing") { showFullEditionHelp() }
-            ui.footer(col, "Badges need notification access, which Google Play Protect blocks for apps installed from WhatsApp or Files. Install Tubelight Full from a PC over USB to add it.")
+        if (!BuildConfig.NOTIFICATIONS) {
+            ui.footer(col, "The Notch and Full editions support badges with optional notification access. Accessibility is unnecessary for badges.")
             return sv
         }
         val g = ui.group(col)
         val granted = SysActions.notificationAccessGranted(this)
         ui.row(g, Glyph.BELL, Palette.red, "Notification Access", if (granted) "Allowed" else "Not allowed") { SysActions.openNotificationAccess(this) }
-        ui.footer(col, "Tubelight only counts notifications to draw badges and reads the current song for Control Center. Nothing is stored or sent.")
+        ui.footer(col, "Android grants access to notifications across apps. Tubelight uses this for badges, media controls, notification widgets and payment alerts you choose.")
         val g2 = ui.group(col, "Badge style")
         for ((k, n) in listOf("count" to "Number", "dot" to "Dot", "off" to "Off")) ui.checkRow(g2, n, prefs.badgeStyle == k) { prefs.badgeStyle = k; refresh() }
         return sv
@@ -642,16 +662,6 @@ class SettingsActivity : Activity() {
 
     private fun calendarOk() = checkSelfPermission(android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    private fun setupMissing(): Int {
-        var n = 0
-        if (!SysActions.isDefaultHome(this)) n++
-        if (BuildConfig.GESTURES && !SysActions.gestureServiceEnabled(this)) n++
-        if (BuildConfig.GESTURES && !SysActions.notificationAccessGranted(this)) n++
-        if (!SysActions.usageAccessGranted(this)) n++
-        return n
-    }
-
-    /** One place to pick the Home Screen style and switch on everything Tubelight needs. */
     private fun setupPage(): View {
         val (sv, col) = ui.page()
         val style = prefs.sp.getString("home_style", "") ?: ""
@@ -659,9 +669,37 @@ class SettingsActivity : Activity() {
         fun apply(id: String, title: String, msg: String, run: () -> Unit) {
             IosAlert.show(this, "$title?", msg, listOf(
                 IosAlert.Button("Cancel", IosAlert.CANCEL),
-                IosAlert.Button("Apply") { run(); prefs.sp.edit().putString("home_style", id).apply(); bump(); toast("$title applied"); refresh() }
+                IosAlert.Button("Apply") {
+                    if (!app.model.loaded) toast("Loading your apps…")
+                    HomeExtrasSettings.whenHomeReady(this) {
+                        run(); prefs.sp.edit().putString("home_style", id).apply(); bump(); toast("$title applied")
+                        if (!isDestroyed && !isFinishing) refresh()
+                    }
+                }
             ))
         }
+        ui.checkRow(g, "Daylight", style == "daylight", subtitle = "Stacked clock, agenda, music and shortcuts") {
+            HomeExtrasSettings.confirmMinimal(this)
+        }
+        fun preset(p: com.nimbus.launcher.model.HomePreset, subtitle: String, msg: String) {
+            ui.checkRow(g, p.title, style == p.name.lowercase(), subtitle = subtitle) {
+                if (prefs.lockLayout) { toast("Home Screen layout is locked. Unlock it in Home Screen settings"); return@checkRow }
+                IosAlert.show(this, "${p.title}?", msg, listOf(
+                    IosAlert.Button("Cancel", IosAlert.CANCEL),
+                    IosAlert.Button("Apply") {
+                        if (!app.model.loaded) toast("Loading your apps…")
+                        HomeExtrasSettings.whenHomeReady(this) {
+                            app.model.presetHome(p); bump(); toast("${p.title} applied")
+                            if (!isDestroyed && !isFinishing) refresh()
+                        }
+                    }
+                ))
+            }
+        }
+        preset(com.nimbus.launcher.model.HomePreset.ZPIC, "Big thin clock, next event, record player and search",
+            "One calm page: a big thin clock, your next event, a record player and the search bar, with your dock below. App icons and other widgets leave the Home Screen; every app stays in the App Library (swipe up). You can undo it in Layouts & Shortcuts.")
+        preset(com.nimbus.launcher.model.HomePreset.MINIMAL, "Big thin clock, the names of your pinned apps and search",
+            "A big thin clock, your pinned apps as plain names and the search bar, with your dock below. App icons and other widgets leave the Home Screen; every app stays in the App Library (swipe up). You can undo it in Layouts & Shortcuts.")
         ui.checkRow(g, "iPhone style", style == "ios", subtitle = "Your apps on pages with widgets and the dock") {
             apply("ios", "iPhone style", "Your apps go back on the Home Screen pages, like an iPhone. Widgets you added are removed.") { app.model.resetLayout() }
         }
@@ -669,10 +707,13 @@ class SettingsActivity : Activity() {
             IosAlert.show(this, "Pixel style?", "A calm Pixel-style Home Screen: At a Glance on the wallpaper, one row of your most-used apps, the search bar and a shelf-less dock. Icons turn round and colours follow your wallpaper (Material You). Other apps stay in the App Library (swipe up).", listOf(
                 IosAlert.Button("Cancel", IosAlert.CANCEL),
                 IosAlert.Button("Apply") {
-                    if (app.model.apps.isEmpty()) { toast("Still loading your apps, try again in a moment"); return@Button }
-                    prefs.iconShape = "circle"; prefs.widgetStyle = "material"; prefs.materialYou = true; prefs.showLabels = true; prefs.pageEffect = "slide"
-                    prefs.sp.edit().putBoolean("dock_shelf", false).putString("home_style", "pixel").apply()
-                    app.model.pixelHome(); app.applyGlobals(); bump(); toast("Pixel style applied"); recreate()
+                    if (!app.model.loaded) toast("Loading your apps…")
+                    HomeExtrasSettings.whenHomeReady(this) {
+                        prefs.iconShape = "circle"; prefs.widgetStyle = "material"; prefs.materialYou = true; prefs.showLabels = true; prefs.pageEffect = "slide"
+                        prefs.sp.edit().putBoolean("dock_shelf", false).putString("home_style", "pixel").apply()
+                        app.model.pixelHome(); app.applyGlobals(); bump(); toast("Pixel style applied")
+                        if (!isDestroyed && !isFinishing) recreate()
+                    }
                 }
             ))
         }
@@ -680,7 +721,7 @@ class SettingsActivity : Activity() {
             apply("nothing", "Nothing style", "Two clean pages with no app icons. Every app stays in the App Library (swipe up).") { app.model.nothingHome() }
         }
         ui.checkRow(g, "Clean", style == "clean", subtitle = "Only widgets and the dock; apps in the App Library") {
-            apply("clean", "Clean Home Screen", "All app icons leave the Home Screen and live in the App Library. Live widgets fill the first page.") { app.model.cleanHome(BuildConfig.GESTURES) }
+            apply("clean", "Clean Home Screen", "All app icons leave the Home Screen and live in the App Library. Live widgets fill the first page.") { app.model.cleanHome(BuildConfig.NOTIFICATIONS) }
         }
         ui.footer(col, "Apps are never uninstalled. You can switch styles any time.")
 
@@ -691,19 +732,21 @@ class SettingsActivity : Activity() {
         }
         if (BuildConfig.GESTURES) {
             ui.row(g2, Glyph.SPARKLE, Palette.graphite, "Tubelight Gestures", status(SysActions.gestureServiceEnabled(this)),
-                subtitle = "Dynamic Island, wake and lock animations, double-tap to lock") { SysActions.openAccessibilitySettings(this) }
+                subtitle = "Optional double-tap lock, recent apps and screenshots") { SysActions.openAccessibilitySettings(this) }
+        }
+        if (BuildConfig.NOTIFICATIONS) {
             ui.row(g2, Glyph.BELL, Palette.red, "Notification Access", status(SysActions.notificationAccessGranted(this)),
-                subtitle = "Island pop-ups, Notifications and Mail widgets, music, badges") { SysActions.openNotificationAccess(this) }
+                subtitle = "Music, optional payment alerts, notification widgets and badges") { SysActions.openNotificationAccess(this) }
         }
         ui.row(g2, Glyph.HOURGLASS, Palette.indigo, "Usage Access", status(SysActions.usageAccessGranted(this)),
             subtitle = "Screen Time widget, app usage, Clear-all return") { SysActions.requestUsageAccess(this) }
-        if (BuildConfig.GESTURES && SysActions.gestureServiceEnabled(this)) ui.row(g2, Glyph.SHIELD, Palette.green, "Bank-Safe Mode",
-            subtitle = "Turn off Tubelight Gestures so banking apps open. Turn it back on with the row above", chevron = false) {
-            com.nimbus.launcher.service.GestureService.turnOff(); toast("Tubelight Gestures is off. Bank apps can open now"); refresh()
+        if (BuildConfig.GESTURES && SysActions.gestureServiceEnabled(this)) ui.row(g2, Glyph.SHIELD, Palette.green, "Turn off gestures",
+            subtitle = "Some payment apps restrict accessibility services. Turn off Tubelight Gestures here.", chevron = false) {
+            com.nimbus.launcher.service.GestureService.turnOff(); toast("Check the accessibility setting before opening your bank app"); refresh()
         }
         val devOn = try { android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1 } catch (e: Exception) { false }
         if (devOn) ui.row(g2, Glyph.SHIELD, Palette.red, "Developer Options Are On",
-            subtitle = "Bank apps refuse to open while this is on. Tap, then switch Developer options off at the top") {
+            subtitle = "Some banking apps restrict Developer options. Tap to review.") {
             safeStart(Intent(android.provider.Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
         }
         ui.row(g2, Glyph.CALENDAR, Palette.orange, "Calendar", status(calendarOk()), subtitle = "Your events in At a Glance and Calendar") {
@@ -711,7 +754,6 @@ class SettingsActivity : Activity() {
         }
         ui.row(g2, Glyph.SUN, Palette.yellow, "Modify System Settings", status(SysActions.canWriteSettings(this)),
             subtitle = "Rotation toggle, dimming in Sleep mode") { SysActions.requestWriteSettings(this) }
-        ui.footer(col, "realme's Phone Manager shows \"risk found\" while USB debugging (Developer options) is on. That's about USB debugging, not Tubelight. Turn USB debugging off when you're not connected to a PC and the warning goes away.")
         return sv
     }
 
@@ -776,10 +818,8 @@ class SettingsActivity : Activity() {
             safeStart(Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$packageName")))
         }
         ui.row(g2, Glyph.HOURGLASS, Palette.indigo, "Usage Access", if (SysActions.usageAccessGranted(this)) "Allowed" else "Off") { SysActions.requestUsageAccess(this) }
-        ui.footer(col, "Tubelight uses little battery in the background (it only wakes for notifications, the island and two bedtime alarms a day).")
         val g3 = ui.group(col, "Animations")
         ui.switchRow(g3, Glyph.LOCK, Palette.graphite, "Screen-Off Animation", prefs.screenOffAnim, "Old-TV fold when you double-tap to lock") { prefs.screenOffAnim = it }
-        ui.switchRow(g3, Glyph.SPARKLE, Palette.graphite, "Wake Animation", prefs.sp.getBoolean("wake_anim", true), "Nothing-style dots ripple from the camera when the screen turns on") { prefs.sp.edit().putBoolean("wake_anim", it).apply() }
         ui.switchRow(g3, Glyph.BOLT, Palette.green, "Charging Animation", prefs.chargeAnim, "A glowing ring when you plug in on the Home Screen") { prefs.chargeAnim = it }
         return sv
     }
@@ -850,64 +890,6 @@ class SettingsActivity : Activity() {
                 prefs.shortcutApps = chosen.joinToString(","); bump(); refresh()
             }
         }
-        return sv
-    }
-
-    private fun islandPage(): View {
-        val (sv, col) = ui.page()
-        if (!BuildConfig.GESTURES) {
-            val g0 = ui.group(col)
-            ui.row(g0, Glyph.SPARKLE, Palette.graphite, "Get Tubelight Full", subtitle = "The Dynamic Island draws over other apps") { showFullEditionHelp() }
-            ui.footer(col, "The island needs Tubelight Gestures (accessibility) and notification access, which Google Play Protect blocks for apps installed from WhatsApp or Files. Install Tubelight Full over USB.")
-            return sv
-        }
-        val svcOn = SysActions.gestureServiceEnabled(this)
-        val notifOn = SysActions.notificationAccessGranted(this)
-        val g = ui.group(col, "Needs")
-        ui.row(g, Glyph.PERSON, Palette.blue, "Tubelight Gestures", if (svcOn) "On" else "Turn On") { SysActions.openAccessibilitySettings(this) }
-        ui.row(g, Glyph.BELL, Palette.red, "Notification Access", if (notifOn) "Allowed" else "Allow") { SysActions.openNotificationAccess(this) }
-        ui.footer(col, "The island lives around your front camera and shows music, notifications, charging and silent mode on top of every app. Tap it to expand, swipe up to close. It hides in full-screen videos and games.")
-
-        val g2 = ui.group(col, "Show")
-        ui.switchRow(g2, Glyph.SPARKLE, Palette.graphite, "Dynamic Island", prefs.islandEnabled) { prefs.islandEnabled = it }
-        ui.switchRow(g2, Glyph.PLAY, Palette.pink, "Now Playing", prefs.islandMusic, "Album art and a live waveform; tap for the full player") { prefs.islandMusic = it }
-        ui.switchRow(g2, Glyph.BELL, Palette.red, "Notifications", prefs.islandNotifs, "New notifications drop out of the camera for a few seconds") { prefs.islandNotifs = it }
-        ui.switchRow(g2, Glyph.BELL, Palette.indigo, "Only in the Island (Hide realme Pop-ups)", prefs.islandOnlyPopups && com.nimbus.launcher.util.HeadsUp.canControl(this),
-            if (com.nimbus.launcher.util.HeadsUp.canControl(this)) "New messages appear once, in the island. realme pop-ups come back in full-screen apps"
-            else "Needs a one-time permission over USB") { on ->
-            if (on && !com.nimbus.launcher.util.HeadsUp.canControl(this)) {
-                IosAlert.show(this, "One-time permission", "To stop realme's pop-up showing behind the island, Tubelight needs permission to change that setting. On realme, first turn on Settings › Developer options › Disable permission monitoring, then connect to a PC once and run:\n\nadb shell pm grant com.nimbus.launcher android.permission.WRITE_SECURE_SETTINGS\n\nOr turn off Banners for each app in Settings › Notifications.", listOf(
-                    IosAlert.Button("Notification Settings") { safeStart(Intent(android.provider.Settings.ACTION_SETTINGS)) },
-                    IosAlert.Button("OK", IosAlert.CANCEL)))
-                refresh()
-            } else prefs.islandOnlyPopups = on
-        }
-        ui.switchRow(g2, Glyph.TIMER, Palette.orange, "Live Activities", prefs.islandLive, "Calls with a timer, Clock timers, navigation, downloads, headphones and the unlock animation") { prefs.islandLive = it }
-        ui.switchRow(g2, Glyph.BATTERY, Palette.green, "Charging, Low Battery & Silent", prefs.islandCharging) { prefs.islandCharging = it }
-        ui.switchRow(g2, Glyph.EYE, Palette.gray, "Ring Around Camera When Idle", prefs.islandIdle) { prefs.islandIdle = it }
-
-        val g3 = ui.group(col, "Fit to your camera")
-        fun slider(label: String, min: Int, max: Int, get: () -> Int, set: (Int) -> Unit, unit: String) {
-            val value = TextView(this).apply { textSize = 15f; setTextColor(Palette.text2); text = "${get()}$unit" }
-            val sl = IosSlider(this).apply {
-                this.value = (get() - min).toFloat() / (max - min)
-                onChange = { v -> value.text = "${(min + v * (max - min)).toInt()}$unit" }
-                onRelease = { v -> set((min + v * (max - min)).toInt()); com.nimbus.launcher.island.DynamicIsland.current?.preview() }
-            }
-            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-            row.addView(TextView(this).apply { text = label; textSize = 15f; setTextColor(Palette.text) }, LinearLayout.LayoutParams(84.dp, WRAP))
-            row.addView(sl, LinearLayout.LayoutParams(0, WRAP, 1f))
-            row.addView(value, LinearLayout.LayoutParams(56.dp, WRAP).apply { leftMargin = 8.dp })
-            ui.custom(g3, row)
-        }
-        slider("Left/Right", -24, 24, { prefs.islandDx }, { prefs.islandDx = it }, " dp")
-        slider("Up/Down", -16, 16, { prefs.islandDy }, { prefs.islandDy = it }, " dp")
-        slider("Size", 60, 160, { prefs.islandSize }, { prefs.islandSize = it }, "%")
-        ui.row(g3, Glyph.PLAY, Palette.blue, "Preview", chevron = false) {
-            val isl = com.nimbus.launcher.island.DynamicIsland.current
-            if (isl == null) toast("Turn on Tubelight Gestures first") else isl.preview()
-        }
-        ui.footer(col, "On realme phones Tubelight reads the exact camera position from the system (narzo 50 Pro 5G: 67 px camera at 105 × 72), so the sliders normally stay at 0.")
         return sv
     }
 
@@ -1061,30 +1043,6 @@ class SettingsActivity : Activity() {
             return true
         }
     }
-
-    /** Wallpaper thumbnail with selection ring. */
-    private inner class Thumb(private val bmp: Bitmap, private val name: String, private val selected: Boolean) : View(this@SettingsActivity) {
-        private val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-        private val rf = RectF()
-        init { isClickable = true }
-        override fun onDraw(canvas: Canvas) {
-            val h = height - 22f.dp
-            rf.set(3f.dp, 3f.dp, width - 3f.dp, h - 3f.dp)
-            val path = android.graphics.Path().apply { addRoundRect(rf, 14f.dp, 14f.dp, android.graphics.Path.Direction.CW) }
-            canvas.save(); canvas.clipPath(path); canvas.drawBitmap(bmp, null, rf, p); canvas.restore()
-            if (selected) {
-                p.style = Paint.Style.STROKE; p.strokeWidth = 3f.dp; p.color = Palette.accent
-                rf.set(1.5f.dp, 1.5f.dp, width - 1.5f.dp, h - 1.5f.dp)
-                canvas.drawRoundRect(rf, 16f.dp, 16f.dp, p)
-                p.style = Paint.Style.FILL
-            }
-            p.color = Palette.text2; p.textSize = 12f * resources.displayMetrics.scaledDensityCompat(); p.textAlign = Paint.Align.CENTER; p.typeface = Fonts.medium
-            canvas.drawText(name, width / 2f, height - 5f.dp, p)
-        }
-    }
-
-    private fun android.util.DisplayMetrics.scaledDensityCompat(): Float =
-        android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP, 1f, this)
 
     companion object {
         private const val REQ_PHOTO = 21

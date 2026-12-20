@@ -3,6 +3,7 @@ package com.nimbus.launcher.model
 import android.content.Context
 import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
+import android.os.Process
 import android.os.SystemClock
 import com.nimbus.launcher.Launcher
 import com.nimbus.launcher.util.Glyph
@@ -68,6 +69,19 @@ object PayApps {
         }
     }
 
+    /**
+     * The Scan QR shortcut [pkg] publishes itself, or null when it has none or Tubelight isn't the
+     * default Home app (Android only shows shortcuts to that one). Binder calls: not for the UI thread.
+     */
+    fun scanShortcut(ctx: Context, pkg: String): ShortcutInfo? = try {
+        val la = ctx.getSystemService(LauncherApps::class.java)
+        if (!la.hasShortcutHostPermission()) null else {
+            val q = LauncherApps.ShortcutQuery().setPackage(pkg)
+                .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST)
+            la.getShortcuts(q, Process.myUserHandle())?.firstOrNull { it.isEnabled && it.`package` == pkg && classify(it)?.second == 0 }
+        }
+    } catch (e: Exception) { null }
+
     @Volatile private var cache: List<Action> = emptyList()
     @Volatile private var cacheKey = ""
     @Volatile private var cachedAt = 0L
@@ -106,11 +120,8 @@ object PayApps {
 
     /** Runs an action: the app's shortcut, or the app itself. */
     fun run(L: Launcher, a: Action) {
-        val si = a.shortcut
-        if (si != null) {
-            try { L.getSystemService(LauncherApps::class.java).startShortcut(si, null, null); return } catch (_: Exception) {}
-        }
-        L.launchApp(a.app, null)
+        if (a.shortcut != null) com.nimbus.launcher.ui.HomeShortcuts.run(L, a.app, a.shortcut)
+        else L.launchApp(a.app, null)
     }
 
     /** Opens the preferred payment app's scanner, or the app, or tells the user none is installed. */

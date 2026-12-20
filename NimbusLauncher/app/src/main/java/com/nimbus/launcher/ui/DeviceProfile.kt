@@ -1,82 +1,112 @@
 package com.nimbus.launcher.ui
 
+import android.content.Context
 import android.graphics.RectF
+import android.view.WindowInsets
+import android.view.WindowManager
 import com.nimbus.launcher.util.Prefs
 import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.sp
-import kotlin.math.min
-import kotlin.math.roundToInt
 
-/** All grid / dock metrics, derived from screen size, system insets and settings. */
-class DeviceProfile(
-    val width: Int,
-    val height: Int,
-    val insetTop: Int,
-    val insetBottom: Int,
-    prefs: Prefs
-) {
-    val cols = prefs.gridCols
-    val rows = prefs.gridRows
-    val showLabels = prefs.showLabels
-    val dockEnabled = prefs.dockEnabled
-    val dockMax = prefs.dockCount
-    val iconScale = prefs.iconScale / 100f
+/** All grid / dock metrics, derived from screen size, system insets and settings. The arithmetic lives in [GridMath]. */
+class DeviceProfile(val spec: GridSpec) {
+    constructor(width: Int, height: Int, insetTop: Int, insetBottom: Int, prefs: Prefs, insetLeft: Int = 0, insetRight: Int = 0) :
+        this(specOf(width, height, insetTop, insetBottom, insetLeft, insetRight, prefs))
 
-    val sidePad = if (cols >= 5) 10.dp else 16.dp
-    val gridLeft = sidePad
-    val cellW = (width - 2 * sidePad) / cols
+    val math = GridMath(spec)
 
-    val labelMode = prefs.labelSize
-    val labelTextSize = (when (labelMode) {
-        "small" -> if (cols >= 5) 9.5f else 10.5f
-        "large" -> if (cols >= 5) 12.5f else 13.5f
-        else -> if (cols >= 5) 11f else 12f
-    }).sp
-    val labelHeight = (labelTextSize * 1.4f).roundToInt()
-    val labelGap = 5.dp
-    private val labelBlock get() = if (showLabels) labelGap + labelHeight else 0
+    val width = math.width
+    val height = math.height
+    val insetTop = math.insetTop
+    val insetBottom = math.insetBottom
+    val insetLeft = spec.insetLeft
+    val insetRight = spec.insetRight
 
-    private val baseIcon = (min(cellW * 0.70f, 68f.dp) * iconScale).roundToInt()
+    val cols = math.cols
+    val rows = math.rows
+    /** Names are also hidden when the chosen grid leaves no readable room for them. */
+    val showLabels = math.showLabels
+    val dockEnabled = spec.dockEnabled
+    val dockMax = math.dockMax
+    val iconScale = spec.iconPercent / 100f
 
-    val dockPadV = 13.dp
-    val dockMarginH = 10.dp
-    val dockHeight = baseIcon + 2 * dockPadV
-    val dockBottomMargin = (if (insetBottom > 0) insetBottom else 0) + 9.dp
-    val dockTop = if (dockEnabled) height - dockBottomMargin - dockHeight else height - dockBottomMargin
-    val dockRadius = 34f.dp
+    val sidePad = math.sidePad
+    val gridLeft = math.gridLeft
+    val gridWidth = math.gridW
+    val cellW = math.cellW
 
-    val indicatorHeight = 22.dp
-    val indicatorTop = dockTop - indicatorHeight - 4.dp
+    val labelMode = spec.labelMode
+    val labelTextSize = math.labelTextPx
+    val labelHeight = math.labelHeight
+    val labelGap = math.labelGap
+
+    val dockPadV = math.dockPadV
+    /** Distance of the dock panel from the left edge; see also [dockLeft] and [dockRight]. */
+    val dockMarginH = math.dockLeft
+    val dockLeft = math.dockLeft
+    val dockRight = math.dockRight
+    val dockHeight = math.dockHeight
+    val dockBottomMargin = math.dockBottomMargin
+    val dockTop = math.dockTop
+    val dockRadius = minOf(34f.dp, math.dockHeight / 2f)
+
+    val indicatorHeight = math.indicatorHeight
+    val indicatorTop = math.indicatorTop
 
     /** Strip under the status bar kept free for the Home Screen notch (0 when the island is off). */
-    val notchTop = insetTop
-    val notchHeight = if (prefs.islandEnabled) 28.dp else 0
-    val gridTop = if (notchHeight > 0) notchTop + notchHeight + 4.dp else insetTop + 10.dp
-    val gridBottom = indicatorTop - 2.dp
-    val cellH = (gridBottom - gridTop) / rows
+    val notchTop = math.notchTop
+    val notchHeight = math.notchHeight
+    val gridTop = math.gridTop
+    val gridBottom = math.gridBottom
+    val cellH = math.cellH
 
-    val iconSize: Int = run {
-        var s = baseIcon
-        val maxFit = cellH - labelBlock - 6.dp
-        if (s > maxFit) s = maxFit
-        s.coerceAtLeast(32.dp)
-    }
-    val dockIconSize = min(iconSize, baseIcon)
+    val iconSize: Int = math.iconSize
+    val dockIconSize = math.dockIconSize
 
-    val contentHeight get() = iconSize + labelBlock
+    val contentHeight get() = math.contentHeight
     /** Top padding of an icon inside its cell. */
-    val iconTopPad get() = (cellH - contentHeight) / 2
+    val iconTopPad get() = math.iconTopPad
 
-    val editBarTop = maxOf(3.dp, insetTop - 30.dp)
+    val editBarTop = math.editBarTop
 
     /** Widget content rect inside its own container (container = span of cells). */
     fun widgetInsets(sx: Int, sy: Int, out: RectF): RectF {
-        val hx = (cellW - iconSize) / 2f
-        out.set(hx, iconTopPad.toFloat(), sx * cellW - hx, (sy - 1) * cellH + iconTopPad + iconSize.toFloat())
+        val b = math.widgetInset(sx, sy)
+        out.set(b.left.toFloat(), b.top.toFloat(), b.right.toFloat(), b.bottom.toFloat())
         return out
     }
 
-    fun same(o: DeviceProfile?): Boolean = o != null && o.width == width && o.height == height &&
-        o.insetTop == insetTop && o.insetBottom == insetBottom && o.cols == cols && o.rows == rows &&
-        o.iconSize == iconSize && o.showLabels == showLabels && o.labelTextSize == labelTextSize && o.dockEnabled == dockEnabled && o.dockMax == dockMax
+    /** Same screen, insets, density, font size and settings: nothing needs laying out again. */
+    fun same(o: DeviceProfile?): Boolean = o != null && o.spec == spec
+
+    companion object {
+        /** Extra settings from Fit This Phone (all optional). */
+        const val PREF_SIDE = "fit_side"
+        const val PREF_DOCK_GAP = "fit_dock_gap"
+
+        fun specOf(width: Int, height: Int, insetTop: Int, insetBottom: Int, insetLeft: Int, insetRight: Int, prefs: Prefs) = GridSpec(
+            width = width, height = height,
+            density = 100f.dp / 100f,
+            // Android 14+ enlarges small and big text differently: use what a label-sized text really gets
+            fontScale = 12f.sp / 12f.dp,
+            insetTop = insetTop, insetBottom = insetBottom, insetLeft = insetLeft, insetRight = insetRight,
+            cols = prefs.gridCols, rows = prefs.gridRows,
+            showLabels = prefs.showLabels, labelMode = prefs.labelSize, iconPercent = prefs.iconScale,
+            dockEnabled = prefs.dockEnabled, dockMax = prefs.dockCount,
+            notch = prefs.islandEnabled && (com.nimbus.launcher.BuildConfig.NOTIFICATIONS || prefs.islandIdle),
+            sideMarginDp = prefs.sp.getInt(PREF_SIDE, GridSpec.AUTO),
+            dockGapDp = prefs.sp.getInt(PREF_DOCK_GAP, 0)
+        )
+
+        /** The Home Screen's spec as seen from another screen of the app (Settings may be rotated or in a small window). */
+        fun homeSpec(ctx: Context, prefs: Prefs): GridSpec {
+            val wm = ctx.getSystemService(WindowManager::class.java).maximumWindowMetrics
+            val bars = wm.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout())
+            val nav = wm.windowInsets.getInsetsIgnoringVisibility(WindowInsets.Type.navigationBars())
+            val w = wm.bounds.width(); val h = wm.bounds.height()
+            return if (w <= h) specOf(w, h, bars.top, maxOf(bars.bottom, nav.bottom), maxOf(bars.left, nav.left), maxOf(bars.right, nav.right), prefs)
+            // Held sideways: the camera side becomes the top again when the phone is upright
+            else specOf(h, w, maxOf(bars.left, bars.right, bars.top), maxOf(nav.bottom, nav.left, nav.right), 0, 0, prefs)
+        }
+    }
 }

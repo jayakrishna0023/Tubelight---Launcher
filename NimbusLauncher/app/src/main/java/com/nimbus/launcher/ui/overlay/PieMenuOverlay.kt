@@ -18,6 +18,7 @@ import com.nimbus.launcher.util.Anim
 import com.nimbus.launcher.util.Fonts
 import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.sp
+import com.nimbus.launcher.util.haptic
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
@@ -111,7 +112,7 @@ class PieMenuOverlay(L: Launcher, private val cx0: Float = -1f, private val cy0:
     private fun openBox(i: Int) = openGroup(groups[i])
 
     private fun openGroup(g: Group) {
-        openGroup = g; open = 0; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        openGroup = g; open = 0; haptic(HapticFeedbackConstants.CLOCK_TICK)
         animT(0f, 1f, 280) { openT = it }
     }
 
@@ -262,13 +263,13 @@ class PieMenuOverlay(L: Launcher, private val cx0: Float = -1f, private val cy0:
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> {
                 val s = pick(e.x, e.y)
-                if (s != hover) { hover = s; if (s >= 0) performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); invalidate() }
+                if (s != hover) { hover = s; if (s >= 0) haptic(HapticFeedbackConstants.CLOCK_TICK); invalidate() }
             }
             MotionEvent.ACTION_UP -> {
                 val s = pick(e.x, e.y)
                 when {
                     s >= 0 -> openBox(s)
-                    hypot(e.x - cx, e.y - cy) < 40f.dp -> { library = true; scrollY = 0f; performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); invalidate() }
+                    hypot(e.x - cx, e.y - cy) < 40f.dp -> { library = true; scrollY = 0f; haptic(HapticFeedbackConstants.CLOCK_TICK); invalidate() }
                     else -> dismiss(true)
                 }
             }

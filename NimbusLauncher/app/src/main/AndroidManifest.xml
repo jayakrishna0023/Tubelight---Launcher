@@ -30,7 +30,12 @@
         android:name="android.permission.PACKAGE_USAGE_STATS"
         tools:ignore="ProtectedPermissions" />
     <!-- Package visibility without QUERY_ALL_PACKAGES: every launchable app, widget provider and icon pack -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:scheme="upi" />
+        </intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -52,6 +57,7 @@
     <application
         android:name=".NimbusApp"
         android:allowBackup="true"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:hardwareAccelerated="true"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
@@ -86,7 +92,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_settings"
             android:label="@string/settings_name"
-            android:taskAffinity="com.nimbus.launcher.settings"
+            android:taskAffinity="${applicationId}.settings"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -103,7 +109,7 @@
             android:exported="true"
             android:icon="@mipmap/ic_care"
             android:label="@string/care_name"
-            android:taskAffinity="com.nimbus.launcher.care">
+            android:taskAffinity="${applicationId}.care">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
@@ -124,9 +130,11 @@
         <!-- Money: your own log of what you paid and received. It never moves money. -->
         <activity
             android:name=".money.MoneyActivity"
+            android:icon="@mipmap/ic_money"
             android:exported="true"
             android:label="Money"
-            android:taskAffinity="com.nimbus.launcher.money"
+            android:excludeFromRecents="true"
+            android:taskAffinity="${applicationId}.money"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -136,11 +144,18 @@
         <activity
             android:name=".money.PaySheetActivity"
             android:excludeFromRecents="true"
-            android:exported="true"
+            android:exported="false"
             android:label="Pay &amp; Log"
-            android:taskAffinity="com.nimbus.launcher.money"
-            android:theme="@style/Theme.Tubelight.Translucent"
-            android:windowSoftInputMode="adjustResize">
+            android:taskAffinity="${applicationId}.money"
+            android:windowSoftInputMode="adjustResize" />
+        <activity
+            android:name=".money.ShareToMoneyActivity"
+            android:label="Pay &amp; Log"
+            android:icon="@mipmap/ic_money"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity="">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -152,7 +167,6 @@
             android:name=".util.ModeAlarmReceiver"
             android:exported="false" />
 
-        <!-- BadgeService (notification listener) and GestureService (accessibility) are declared only in
-             src/full/AndroidManifest.xml: Play Protect blocks both for apps sideloaded from WhatsApp/Files in India. -->
+        <!-- Optional notification listener in Notch and Full. Accessibility is Full-only. -->
     </application>
 </manifest>

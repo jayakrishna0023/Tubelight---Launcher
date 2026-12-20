@@ -1,6 +1,5 @@
 package com.nimbus.launcher.model
 
-import android.content.pm.LauncherApps
 import android.content.pm.ShortcutInfo
 import android.os.SystemClock
 import com.nimbus.launcher.Launcher
@@ -74,7 +73,6 @@ object FoodApps {
     }
 
     fun run(L: Launcher, a: Action) {
-        try { L.getSystemService(LauncherApps::class.java).startShortcut(a.shortcut, null, null); return } catch (_: Exception) {}
-        L.launchApp(a.app, null)
+        com.nimbus.launcher.ui.HomeShortcuts.run(L, a.app, a.shortcut)
     }
 }

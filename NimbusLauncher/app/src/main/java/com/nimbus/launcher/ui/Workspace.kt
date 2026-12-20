@@ -10,6 +10,7 @@ import android.widget.OverScroller
 import com.nimbus.launcher.Launcher
 import com.nimbus.launcher.util.Anim
 import com.nimbus.launcher.util.dp
+import com.nimbus.launcher.util.haptic
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -260,6 +261,9 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
     private var rawScale = 1f
     private var twoStartY = Float.NaN
     private var twoLastY = 0f
+    private var twoStartX = 0f
+    private var twoLastX = 0f
+    private var twoCancelled = false
 
     private fun twoFingerY(ev: MotionEvent): Float =
         if (ev.pointerCount >= 2) (ev.getY(0) + ev.getY(1)) / 2f else ev.getY(0)
@@ -267,6 +271,8 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
     private fun startTwoFinger(ev: MotionEvent) {
         pinchScale = 1f; rawScale = 1f
         twoStartY = twoFingerY(ev); twoLastY = twoStartY
+        twoStartX = (ev.getX(0) + ev.getX(1)) / 2f; twoLastX = twoStartX
+        twoCancelled = ev.pointerCount != 2
     }
 
     private val scaleDetector = android.view.ScaleGestureDetector(L, object : android.view.ScaleGestureDetector.SimpleOnScaleGestureListener() {
@@ -279,25 +285,24 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
         }
     })
 
-    private fun endPinch() {
+    private fun endPinch(cancelled: Boolean) {
         getChildAt(currentPage)?.animate()?.scaleX(1f)?.scaleY(1f)?.translationY(0f)?.setDuration(Anim.d(220))?.start()
-        val dy = if (twoStartY.isNaN()) 0f else twoLastY - twoStartY
-        when {
-            rawScale < 0.8f -> L.onPinchIn()
-            rawScale > 1.3f -> L.onPinchOut()
-            // Fingers moved together without spreading: a two-finger swipe
-            dy < -80.dp && rawScale in 0.85f..1.18f -> L.onTwoFingerSwipe(up = true)
-            dy > 80.dp && rawScale in 0.85f..1.18f -> L.onTwoFingerSwipe(up = false)
-        }
+        L.onTwoFingerEnd(cancelled || twoCancelled)
         pinchScale = 1f; rawScale = 1f; twoStartY = Float.NaN
     }
 
     private fun trackTwoFinger(ev: MotionEvent) {
+        if (ev.pointerCount > 2 && !twoCancelled) { twoCancelled = true; L.hint.cancel() }
         if (ev.pointerCount >= 2 && ev.actionMasked == MotionEvent.ACTION_MOVE) {
             if (twoStartY.isNaN()) twoStartY = twoFingerY(ev)
             twoLastY = twoFingerY(ev)
+            twoLastX = (ev.getX(0) + ev.getX(1)) / 2f
             // The page follows the fingers a little, so you can feel the swipe
             if (rawScale in 0.85f..1.18f) getChildAt(currentPage)?.translationY = ((twoLastY - twoStartY) * 0.25f).coerceIn(-40f.dp, 40f.dp)
+            if (!twoCancelled) {
+                val dp = 1f.dp
+                L.onTwoFingerMove(TwoFinger.read(rawScale, (twoLastX - twoStartX) / dp, (twoLastY - twoStartY) / dp))
+            }
         }
     }
 
@@ -338,6 +343,7 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
             }
         } else if (dy < -slop && -dy > abs(dx) && onHome && !L.editMode) {
             mode = PULL_UP
+            L.onPullUpStart()
         } else if (abs(dy) > slop && !onHome) {
             mode = IGNORE
         }
@@ -378,7 +384,7 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
     private val longPressRunnable = Runnable {
         if (mode == NONE && isHomePage(currentPage)) {
             mode = IGNORE
-            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            haptic(android.view.HapticFeedbackConstants.LONG_PRESS)
             L.onEmptyLongPress()
         }
     }
@@ -394,7 +400,7 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
             scaleDetector.onTouchEvent(ev)
             trackTwoFinger(ev)
             if (ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL) {
-                endPinch()
+                endPinch(ev.actionMasked == MotionEvent.ACTION_CANCEL)
                 mode = NONE
                 vt?.recycle(); vt = null
             }
@@ -412,6 +418,7 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
                 when (mode) {
                     PAGING -> dragPages(ev)
                     PULL_DOWN -> L.onPullDownMove(ev.y - downY)
+                    PULL_UP -> L.onPullUpMove(downY - ev.y)
                     REACH -> L.onReachMove(ev.rawY - downRawY)
                 }
             }
@@ -423,9 +430,9 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
                 val vy = vt?.yVelocity ?: 0f
                 when (mode) {
                     PAGING -> finishPaging(vx)
-                    PULL_DOWN -> L.onPullDownEnd(ev.y - downY, vy)
+                    PULL_DOWN -> { L.onPullDownMove(ev.y - downY); L.onPullDownEnd(vy) }
                     REACH -> L.onReachEnd(ev.rawY - downRawY, vy)
-                    PULL_UP -> if (downY - ev.y > 70.dp || vy < -1200f) L.onSwipeUp()
+                    PULL_UP -> { L.onPullUpMove(downY - ev.y); L.onPullUpEnd(vy) }
                     NONE -> handleTap(ev)
                 }
                 mode = NONE
@@ -434,8 +441,9 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
             MotionEvent.ACTION_CANCEL -> {
                 removeCallbacks(longPressRunnable)
                 when (mode) {
-                    PAGING -> finishPaging(0f)
-                    PULL_DOWN -> L.onPullDownEnd(0f, 0f)
+                    PAGING -> { L.hint.cancel(); finishPaging(0f) }
+                    PULL_DOWN -> { L.onPullDownMove(0f); L.onPullDownEnd(0f) }
+                    PULL_UP -> L.hint.cancel()
                     REACH -> L.onReachEnd(0f, 0f)
                 }
                 mode = NONE
@@ -463,14 +471,22 @@ class Workspace(private val L: Launcher) : ViewGroup(L) {
         scrollF = nx
         edgeOver = when { nx < minX -> nx - minX; nx > maxX -> nx - maxX; else -> 0f }
         scrollTo(nx.roundToInt(), 0)
+        // A short pull past the edge (about a tenth of the screen) is enough
+        when {
+            edgeOver < 0f && sideRight -> L.onSideMove(left = false, -edgeOver, width * 0.035f)
+            edgeOver > 0f && sideLeft -> L.onSideMove(left = true, edgeOver, width * 0.035f)
+            else -> L.hint.move(0f)
+        }
     }
 
     private fun finishPaging(vx: Float) {
         val over = edgeOver
         edgeOver = 0f
-        // A short pull past the edge (about a tenth of the screen) or a quick flick toward it is enough
-        if (sideRight && over < 0f && (over < -width * 0.035f || vx > minFling * 1.5f)) { snapToPage(currentPage); L.onSideSwipe(left = false); return }
-        if (sideLeft && over > 0f && (over > width * 0.035f || vx < -minFling * 1.5f)) { snapToPage(currentPage); L.onSideSwipe(left = true); return }
+        // Past the edge far enough, or a quick flick toward it
+        if (over != 0f && L.hint.active) {
+            val left = over > 0f
+            if (L.onSideEnd(left, flick = if (left) vx < -minFling * 1.5f else vx > minFling * 1.5f)) { snapToPage(currentPage); return }
+        } else L.hint.cancel()
         val pos = scrollX.toFloat() / width.coerceAtLeast(1)
         val target = when {
             vx < -minFling -> floor(pos).toInt() + 1

@@ -324,12 +324,12 @@ class SpotlightOverlay(L: Launcher) : Overlay(L) {
                 header("App Actions")
                 card(sc.take(4).map { (si, app) ->
                     Row((si.shortLabel ?: si.longLabel ?: "").toString(), app.label, null, 0, appIcon = app) {
-                        try { context.getSystemService(android.content.pm.LauncherApps::class.java).startShortcut(si, null, null) } catch (e: Exception) { L.launchApp(app, null) }
+                        com.nimbus.launcher.ui.HomeShortcuts.run(L, app, si)
                         dismiss(false)
                     }
                 })
             }
-            val pages = SettingsIndex.search(q)
+            val pages = if (L.prefs.searchSettings) SettingsIndex.search(q) else emptyList()
             if (pages.isNotEmpty()) {
                 header("Tubelight Settings")
                 card(pages.take(3).map { pg -> Row(pg.title, pg.sub, GlyphDrawable(pg.glyph, Color.WHITE, 2f), pg.color) { L.openSettings(pg.id); dismiss(false) } })

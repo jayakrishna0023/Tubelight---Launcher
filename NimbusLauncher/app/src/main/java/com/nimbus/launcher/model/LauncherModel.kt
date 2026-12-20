@@ -61,19 +61,47 @@ class LauncherModel(private val app: NimbusApp) {
 
     // ---------------------------------------------------------------- loading
 
+    private var loading = false
+    /** Android has told us which apps are installed (see [startLoad]). Until then nothing is dropped or saved. */
+    private var appsKnown = false
+    private val waiting = ArrayList<() -> Unit>()
+
+    /** Runs [action] now, or as soon as the apps and the saved layout are loaded. Main thread only. */
+    fun whenLoaded(action: () -> Unit) { if (loaded) action() else load(action) }
+
     fun load(onDone: () -> Unit) {
+        if (loaded) { onDone(); return }
+        waiting += onDone
+        if (loading) return
+        loading = true
+        startLoad(0)
+    }
+
+    private fun startLoad(attempt: Int) {
         Exec.bg.execute {
             val list = queryApps()
+            // Right after an install or a restart Android can answer with no apps but our own. Judging the saved
+            // layout (or building the first one) by that list would leave an empty page and no dock.
+            val ready = list.any { it.pkg != app.packageName }
+            if (!ready && attempt < LOAD_TRIES) {
+                Exec.main.postDelayed({ startLoad(attempt + 1) }, 500)
+                return@execute
+            }
             val map = list.associateBy { it.key }
             val saved = readLayout()
             val known = readKnown()
-            val lay = saved ?: buildDefault(list)
-            if (saved != null) {
-                val newKeys = list.map { it.key }.filter { it !in known && it !in lay.appKeys() }
-                if (app.prefs.newAppsToHome) appendApps(lay, newKeys)
+            val savedItems = saved?.allItems()?.count() ?: 0
+            val valid = { k: String -> !ready || map.containsKey(k) }
+            saved?.normalize(app.prefs.gridCols, app.prefs.gridRows, app.prefs.dockCount, valid)
+            val fresh = FirstHome.needsDefault(saved != null, savedItems, saved?.isBlank() ?: true,
+                setupDone = app.prefs.sp.getBoolean("wizard_done", false), emptied = app.prefs.sp.getBoolean(PREF_EMPTIED, false))
+            val lay = if (saved == null || fresh) buildDefault(list) else saved
+            if (!fresh && ready && app.prefs.newAppsToHome) {
+                val placed = lay.appKeys()
+                appendApps(lay, list.map { it.key }.filter { it !in known && it !in placed })
             }
-            lay.normalize(app.prefs.gridCols, app.prefs.gridRows, app.prefs.dockCount) { map.containsKey(it) }
-            writeKnown(list.map { it.key })
+            lay.normalize(app.prefs.gridCols, app.prefs.gridRows, app.prefs.dockCount, valid)
+            if (ready) writeKnown(list.map { it.key })
             app.icons.loadAll(list)
             val json = lay.toJson().toString()
             Exec.main.post {
@@ -81,8 +109,13 @@ class LauncherModel(private val app: NimbusApp) {
                 byKey = map
                 layout = lay
                 loaded = true
-                writeLayoutAsync(json)
-                onDone()
+                loading = false
+                appsKnown = ready
+                // Still no apps: show what there is, but never save over the user's layout because of it
+                if (ready) writeLayoutAsync(json)
+                val todo = waiting.toList()
+                waiting.clear()
+                todo.forEach { it() }
                 notifyChanged(APPS or LAYOUT)
             }
         }
@@ -90,8 +123,10 @@ class LauncherModel(private val app: NimbusApp) {
 
     /** Re-queries apps after install/uninstall/update and reconciles the home screen. */
     fun reloadApps(changedPackages: Collection<String> = emptyList()) {
+        if (!loaded) { if (loading) waiting += { reloadApps(changedPackages) }; return }
         Exec.bg.execute {
             val list = queryApps()
+            if (list.none { it.pkg != app.packageName }) return@execute // no answer, not "everything was uninstalled"
             val map = list.associateBy { it.key }
             for (a in list) if (a.pkg in changedPackages) app.icons.forget(a.key)
             app.icons.loadAll(list)
@@ -101,6 +136,11 @@ class LauncherModel(private val app: NimbusApp) {
             Exec.main.post {
                 apps = list
                 byKey = map
+                // The apps only arrived now, after the first start gave up waiting for them
+                val late = !appsKnown
+                appsKnown = true
+                if (late && layout.dock.isEmpty() && !app.prefs.sp.getBoolean("wizard_done", false) &&
+                    !app.prefs.sp.getBoolean(PREF_EMPTIED, false)) layout = buildDefault(list)
                 val placed = layout.appKeys()
                 if (app.prefs.newAppsToHome) appendApps(layout, newKeys.filter { it !in placed })
                 normalize()
@@ -150,14 +190,26 @@ class LauncherModel(private val app: NimbusApp) {
     // ---------------------------------------------------------------- layout
 
     fun normalize() {
-        layout.normalize(app.prefs.gridCols, app.prefs.gridRows, app.prefs.dockCount) { byKey.containsKey(it) }
+        layout.normalize(app.prefs.gridCols, app.prefs.gridRows, app.prefs.dockCount) { !appsKnown || byKey.containsKey(it) }
     }
 
+    /** Never writes before the saved layout was read: that would replace it with an empty one. */
     fun saveLayout() {
+        if (!loaded || !appsKnown) return
+        if (!layout.isBlank() && app.prefs.sp.getBoolean(PREF_EMPTIED, false)) app.prefs.sp.edit().remove(PREF_EMPTIED).apply()
         writeLayoutAsync(layout.toJson().toString())
     }
 
+    /** Call after the user took something off Home: an empty Home they made themselves is never refilled. */
+    fun noteIfEmptied() { if (loaded && layout.isBlank()) app.prefs.sp.edit().putBoolean(PREF_EMPTIED, true).apply() }
+
     fun replaceLayout(newLayout: HomeLayout) {
+        if (!loaded) {
+            // A backup restored before Home ever opened: keep every item, the next start sorts out missing apps
+            if (loading) waiting += { replaceLayout(newLayout) }
+            writeLayoutAsync(newLayout.toJson().toString())
+            return
+        }
         layout = newLayout
         normalize()
         saveLayout()
@@ -165,6 +217,7 @@ class LauncherModel(private val app: NimbusApp) {
     }
 
     fun addToHome(key: String): Boolean {
+        if (!loaded) { whenLoaded { addToHome(key) }; return true }
         if (layout.findApp(key) != null) return false
         appendApps(layout, listOf(key))
         normalize()
@@ -174,6 +227,7 @@ class LauncherModel(private val app: NimbusApp) {
     }
 
     fun addShortcut(item: ShortcutItem) {
+        if (!loaded) { whenLoaded { addShortcut(item) }; return }
         layout.pages.last().add(item)
         normalize()
         saveLayout()
@@ -185,6 +239,7 @@ class LauncherModel(private val app: NimbusApp) {
      * App Library), keeps the first page's widgets and folders, and fills the page with live widgets.
      */
     fun cleanHome(withMusic: Boolean) {
+        if (!loaded) { whenLoaded { cleanHome(withMusic) }; return }
         val cols = app.prefs.gridCols
         val rows = app.prefs.gridRows
         val first = layout.pages.firstOrNull() ?: mutableListOf()
@@ -214,6 +269,7 @@ class LauncherModel(private val app: NimbusApp) {
      * page 1 dot clock, Smart Stack and app shortcuts; page 2 Quick Toggles, Modes and Screen Time.
      */
     fun nothingHome() {
+        if (!loaded) { whenLoaded { nothingHome() }; return }
         val wide = minOf(4, app.prefs.gridCols)
         val page1 = mutableListOf<Item>(
             WidgetItem(Ids.next(), Widgets.DOTCLOCK, wide, 2),
@@ -268,6 +324,7 @@ class LauncherModel(private val app: NimbusApp) {
 
     /** Puts a widget at the top of the first Home Screen page (from Settings, even when the layout is locked). */
     fun addWidgetToTop(kind: String, sx: Int, sy: Int) {
+        if (!loaded) { whenLoaded { addWidgetToTop(kind, sx, sy) }; return }
         if (layout.pages.isEmpty()) layout.pages.add(mutableListOf())
         layout.pages[0].add(0, WidgetItem(Ids.next(), kind, sx.coerceAtMost(app.prefs.gridCols), sy))
         normalize()
@@ -280,17 +337,62 @@ class LauncherModel(private val app: NimbusApp) {
 
     fun dockKeys(): List<String> = layout.dock.filterIsInstance<AppItem>().map { it.key }
 
-    /** Replaces the dock with these apps (in this order). */
+    /** Replaces the apps in the dock (in this order). Folders, shortcuts and actions there stay, after the apps. */
     fun setDock(keys: List<String>) {
+        if (!loaded) return
+        val others = layout.dock.filter { it !is AppItem }
         layout.dock.clear()
         keys.distinct().take(app.prefs.dockCount).forEach { layout.dock.add(AppItem(Ids.next(), it)) }
-        normalize(); saveLayout(); notifyChanged(LAYOUT)
+        layout.dock.addAll(others)
+        normalize(); saveLayout(); noteIfEmptied(); notifyChanged(LAYOUT)
     }
 
     /** Never leave the dock empty after a Home style change. */
     fun ensureDock() { if (layout.dock.isEmpty()) setDock(defaultDockKeys()) }
 
+    /**
+     * A preset as the whole Home Screen: one page and the dock, every app in the App Library (swipe up).
+     * Can be undone in Settings › Layouts & Shortcuts.
+     */
+    fun presetHome(preset: HomePreset) {
+        if (preset == HomePreset.DAYLIGHT) { minimalHome(); return }
+        if (!loaded) { whenLoaded { presetHome(preset) }; return }
+        val sp = app.prefs.sp
+        val keys = preset.prefs.keys + listOf("home_style", com.nimbus.launcher.util.Prefs.K.NEW_APPS_HOME)
+        val before = layout.toJson().toString()
+        val was = HomeUndo.remember(sp, keys)
+        layout.pages.clear()
+        preset.applyTo(layout, app.prefs.gridCols, app.prefs.gridRows)
+        sp.edit().apply { for ((k, v) in preset.prefs) putString(k, v) }
+            .putString("home_style", preset.name.lowercase()).putBoolean(com.nimbus.launcher.util.Prefs.K.NEW_APPS_HOME, false).apply()
+        normalize()
+        saveLayout()
+        notifyChanged(LAYOUT)
+        ensureDock()
+        HomeUndo.record(app, before, layout.toJson().toString(), was, HomeUndo.remember(sp, keys))
+    }
+
+    /** Add a Daylight page without removing other pages, Android widgets or dock shortcuts. */
+    fun minimalHome(): Boolean {
+        if (app.prefs.lockLayout) return false
+        if (!loaded) { whenLoaded { minimalHome() }; return true }
+        val before = layout.toJson().toString()
+        val sp = app.prefs.sp
+        val keys = setOf("home_style")
+        val was = HomeUndo.remember(sp, keys)
+        HomePreset.DAYLIGHT.applyTo(layout, app.prefs.gridCols, app.prefs.gridRows)
+        normalize()
+        saveLayout()
+        sp.edit().putString("home_style", "daylight").putInt("last_home_page", 0).apply()
+        val after = layout.toJson().toString()
+        val now = HomeUndo.remember(sp, keys)
+        if (before != after || was.toString() != now.toString()) HomeUndo.record(app, before, after, was, now)
+        notifyChanged(LAYOUT)
+        return true
+    }
+
     fun resetLayout() {
+        if (!loaded) { whenLoaded { resetLayout() }; return }
         layout = buildDefault(apps)
         normalize()
         saveLayout()
@@ -351,7 +453,10 @@ class LauncherModel(private val app: NimbusApp) {
             first(Telephony.Sms.getDefaultSmsPackage(app)) ?: pkgs("com.google.android.apps.messaging", "com.android.mms"),
             first(pkgFor(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com")))) ?: pkgs("com.android.chrome"),
             first(pkgFor(Intent(MediaStore.ACTION_IMAGE_CAPTURE))) ?: pkgs("com.oplus.camera", "com.android.camera", "com.google.android.GoogleCamera")
-        ).distinctBy { it.key }.take(app.prefs.dockCount)
+        ).distinctBy { it.key }.take(app.prefs.dockCount).ifEmpty {
+            // None of the usual apps (a tablet, a bare phone): a first Home still gets a dock
+            list.filter { it.pkg != app.packageName && !it.isWork }.sortedBy { it.isSystem }.take(minOf(4, app.prefs.dockCount))
+        }
 
         val used = LinkedHashSet<String>()
         dock.forEach { used += it.key }
@@ -412,6 +517,32 @@ class LauncherModel(private val app: NimbusApp) {
         }
     }
 
+    /**
+     * The long-press shortcuts of every visible, unlocked app, grouped by app in name order. One query for each
+     * profile instead of one for each app, but still slow: call it off the UI thread.
+     */
+    fun allShortcuts(): List<Pair<AppInfo, List<ShortcutInfo>>> {
+        if (!hasShortcutPermission()) return emptyList()
+        val locked = app.prefs.lockedApps
+        val byComponent = visibleApps.filter { it.key !in locked }.associateBy { it.component to it.userSerial }
+        val found = HashMap<AppInfo, MutableList<ShortcutInfo>>()
+        for (user in la.profiles) {
+            val serial = um.getSerialNumberForUser(user)
+            val list = try {
+                la.getShortcuts(LauncherApps.ShortcutQuery()
+                    .setQueryFlags(LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST), user)
+            } catch (e: Exception) { null } ?: continue
+            for (si in list) {
+                if (!si.isEnabled) continue
+                val owner = byComponent[(si.activity ?: continue) to serial] ?: continue
+                found.getOrPut(owner) { ArrayList() } += si
+            }
+        }
+        return found.entries.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.key.label }).map { (a, l) ->
+            a to l.sortedWith(compareBy({ if (it.isDeclaredInManifest) 0 else 1 }, { it.rank })).take(8)
+        }
+    }
+
     fun pinnedShortcut(item: ShortcutItem): ShortcutInfo? {
         if (!hasShortcutPermission()) return null
         return try {
@@ -455,6 +586,9 @@ class LauncherModel(private val app: NimbusApp) {
     fun exportJson(): JSONObject = layout.toJson()
 
     companion object {
+        private const val LOAD_TRIES = 12
+        /** Set when the user removed the last item themselves, so an empty Home is never refilled. */
+        const val PREF_EMPTIED = "home_emptied"
         const val APPS = 1
         const val LAYOUT = 2
         const val ICONS = 4

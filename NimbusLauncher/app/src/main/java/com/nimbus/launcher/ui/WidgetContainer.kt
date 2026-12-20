@@ -25,6 +25,7 @@ import com.nimbus.launcher.util.Fonts
 import com.nimbus.launcher.util.Palette
 import com.nimbus.launcher.util.dp
 import com.nimbus.launcher.util.sp
+import com.nimbus.launcher.util.haptic
 import kotlin.math.hypot
 
 /**
@@ -41,6 +42,8 @@ class WidgetContainer(private val L: Launcher, var item: WidgetItem) : ViewGroup
     }
     private val badgePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val insets = RectF()
+    private var lastW = 0
+    private var lastH = 0
     private val slop = ViewConfiguration.get(L).scaledTouchSlop
     private var downX = 0f
     private var downY = 0f
@@ -86,7 +89,7 @@ class WidgetContainer(private val L: Launcher, var item: WidgetItem) : ViewGroup
             }
         }
         // Pixel style (and see-through widgets) have no name under them, like Pixel Launcher
-        label = if (Glass.materialWidgets || item.kind == Widgets.GLANCE || item.kind == Widgets.SPACER || item.kind == Widgets.SEARCH) "" else Widgets.title(item.kind)
+        label = if (item.kind.startsWith("minimal_") || Glass.materialWidgets || item.kind == Widgets.GLANCE || item.kind == Widgets.SPACER || item.kind == Widgets.SEARCH || item.kind == Widgets.AGENDA || item.kind == Widgets.VINYL) "" else Widgets.title(item.kind)
         return WidgetRegistry.create(L, item.kind) ?: View(L)
     }
 
@@ -99,6 +102,8 @@ class WidgetContainer(private val L: Launcher, var item: WidgetItem) : ViewGroup
         }
         editing = L.editMode
         (content as? com.nimbus.launcher.ui.widgets.WidgetView)?.refresh()
+        // Icon size can change while the cell stays the same size: line up with the icons again
+        requestLayout()
         invalidate()
     }
 
@@ -118,7 +123,9 @@ class WidgetContainer(private val L: Launcher, var item: WidgetItem) : ViewGroup
     override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
         content.layout(insets.left.toInt(), insets.top.toInt(), insets.left.toInt() + content.measuredWidth, insets.top.toInt() + content.measuredHeight)
         val c = content
-        if (changed && c is AppWidgetHostView) {
+        // Arranging squeezes the grid for a moment; the app behind the widget only hears about real sizes
+        if (c is AppWidgetHostView && !L.editMode && (changed || c.measuredWidth != lastW || c.measuredHeight != lastH)) {
+            lastW = c.measuredWidth; lastH = c.measuredHeight
             val d = resources.displayMetrics.density
             try { c.updateAppWidgetSize(android.os.Bundle(), listOf(SizeF(c.measuredWidth / d, c.measuredHeight / d))) } catch (_: Exception) {}
         }
@@ -126,8 +133,10 @@ class WidgetContainer(private val L: Launcher, var item: WidgetItem) : ViewGroup
 
     override fun dispatchDraw(canvas: Canvas) {
         super.dispatchDraw(canvas)
-        if (L.profile.showLabels && label.isNotEmpty()) {
+        // A clock drawn straight on the wallpaper looks best without a name under it
+        if (L.profile.showLabels && label.isNotEmpty() && widget?.plainBackground != true) {
             labelPaint.textSize = L.profile.labelTextSize
+            labelPaint.typeface = Fonts.styled(Fonts.medium)
             val t = TextUtils.ellipsize(label, labelPaint, insets.width(), TextUtils.TruncateAt.END)
             canvas.drawText(t, 0, t.length, insets.centerX(), insets.bottom + 5.dp - labelPaint.ascent(), labelPaint)
         }
@@ -165,7 +174,7 @@ class WidgetContainer(private val L: Launcher, var item: WidgetItem) : ViewGroup
     private val longPress = Runnable {
         longPressed = true
         owning = true
-        performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+        haptic(android.view.HapticFeedbackConstants.LONG_PRESS)
         parent?.requestDisallowInterceptTouchEvent(true)
         cancelChildren()
         L.onWidgetLongPress(this)

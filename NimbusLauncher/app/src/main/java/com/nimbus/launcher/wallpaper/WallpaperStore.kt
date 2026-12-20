@@ -22,7 +22,7 @@ import kotlin.math.roundToInt
 /** Procedurally generated wallpapers in the style of iOS gradient wallpapers (no image assets). */
 object Wallpapers {
     class Blob(val x: Float, val y: Float, val r: Float, val color: Int)
-    class Spec(val name: String, val top: Int, val bottom: Int, val blobs: List<Blob>)
+    class Spec(val name: String, val top: Int, val bottom: Int, val blobs: List<Blob>, internal val studyIndex: Int = -1)
 
     private fun c(hex: Long) = hex.toInt()
 
@@ -56,10 +56,19 @@ object Wallpapers {
         Spec("Rose", c(0xFF2C1A1D), c(0xFFB76E79), listOf(
             Blob(0.2f, 0.15f, 0.55f, c(0xFFF4A9A8)), Blob(0.9f, 0.55f, 0.6f, c(0xFF8E2DE2)),
             Blob(0.3f, 0.95f, 0.55f, c(0xFFFFC3A0))))
-    )
+    ) + LightStudies.catalog.mapIndexed { index, s -> Spec(s.name, s.sky, s.low, emptyList(), index) }
 
     fun render(spec: Spec, w: Int, h: Int): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        if (spec.studyIndex >= 0) {
+            val renderer = LightStudies.Renderer(LightStudies.catalog[spec.studyIndex], w, h)
+            val row = IntArray(w)
+            for (i in 0 until h) {
+                renderer.row(i, row)
+                bmp.setPixels(row, 0, w, 0, i, w, 1)
+            }
+            return bmp
+        }
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG or Paint.DITHER_FLAG)
         p.shader = LinearGradient(0f, 0f, w * 0.35f, h.toFloat(), spec.top, spec.bottom, Shader.TileMode.CLAMP)
