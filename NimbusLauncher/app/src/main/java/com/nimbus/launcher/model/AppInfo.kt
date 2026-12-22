@@ -17,7 +17,7 @@ class AppInfo(
     val info: LauncherActivityInfo
 ) {
     val pkg: String get() = component.packageName
-    val isWork: Boolean get() = userSerial != 0L
+    val isWork: Boolean = user != android.os.Process.myUserHandle() // not "serial 0": a phone can have several people
     /** Lower-cased label for fast search. */
     val searchLabel: String = label.lowercase()
     var libraryCategory: String = ""
