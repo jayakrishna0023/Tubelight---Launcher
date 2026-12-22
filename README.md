@@ -1,5 +1,13 @@
 # Tubelight Launcher for Android 12 and later
 
+## What's new in 3.1.1
+
+- **Calmer wallpapers.** New plain colors, and a plain wallpaper with no moving effects for new installs. If you update, your wallpaper and effects stay as they were.
+- **App Lock covers more.** The App Lock and Hidden Apps pages and backups ask for your fingerprint or PIN once you use them. Notifications from a locked app hide their text on Home, and opening it from a notification, the music widgets or Control Center asks first.
+- **Chats can't pose as payments.** A conversation inside a payment app is never shown or logged as money received.
+- **Home is safer.** First setup never replaces a Home you changed, the dock is filled on a new phone, and apps hidden in Settings leave Home and the dock.
+- **Money.** Clearer Spent and Received choices. Canceling an export never removes an older file.
+
 ## Version 3.1.0
 
 [Download the release and SHA-256 checksums](https://github.com/jayakrishna0023/Tubelight---Launcher/releases/tag/v3.1.0)
