@@ -115,6 +115,7 @@ class SettingsActivity : Activity() {
 
     internal fun push(id: String) = AppLock.guard(this, titleFor(id), guarded(id)) {
         if (stack.last().first != id) {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(container.windowToken, 0)
             stack += id to titleFor(id)
             render(true, forward = true)
         }

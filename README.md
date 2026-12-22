@@ -1,6 +1,10 @@
 # Tubelight Launcher for Android 12 and later
 
-## What's new in 3.1.1
+## Version 3.1.1
+
+[Download the release and SHA-256 checksums](https://github.com/jayakrishna0023/Tubelight---Launcher/releases/tag/v3.1.1)
+
+### What's new in 3.1.1
 
 - **Calmer wallpapers.** New plain colors, and a plain wallpaper with no moving effects for new installs. If you update, your wallpaper and effects stay as they were.
 - **App Lock covers more.** The App Lock and Hidden Apps pages and backups ask for your fingerprint or PIN once you use them. Notifications from a locked app hide their text on Home, and opening it from a notification, the music widgets or Control Center asks first.
@@ -8,13 +12,9 @@
 - **Home is safer.** First setup never replaces a Home you changed, the dock is filled on a new phone and for a second user of the phone, and apps hidden in Settings leave Home and the dock.
 - **Money.** Clearer Spent and Received choices. Canceling an export never removes an older file.
 
-## Version 3.1.0
-
-[Download the release and SHA-256 checksums](https://github.com/jayakrishna0023/Tubelight---Launcher/releases/tag/v3.1.0)
-
 Choose **Notch** for Home music and incoming payment alerts. The three APKs share the regular Tubelight package, `com.nimbus.launcher`. Install one edition. The separate preview and its data stay independent.
 
-**Upgrade compatibility** — The published APKs use the same Android development certificate as the v3.0.0 APKs in this repository. These are optimized release builds with debugging disabled. They cannot update installations signed with the original v2.9.x key. If Android reports a signature conflict, keep your existing installation and back up your settings before deciding whether to switch. Uninstalling deletes local app data.
+**Upgrade compatibility** — The published APKs use the same Android development certificate as the v3.0.0 and v3.1.0 APKs in this repository. These are optimized release builds with debugging disabled. They cannot update installations signed with the original v2.9.x key. If Android reports a signature conflict, keep your existing installation and back up your settings before deciding whether to switch. Uninstalling deletes local app data.
 
 | Edition | Home and Money | Optional notification access | Optional accessibility service |
 | --- | --- | --- | --- |

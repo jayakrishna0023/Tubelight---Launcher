@@ -93,7 +93,7 @@
             android:icon="@mipmap/ic_settings"
             android:label="@string/settings_name"
             android:taskAffinity="${applicationId}.settings"
-            android:windowSoftInputMode="adjustResize">
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
