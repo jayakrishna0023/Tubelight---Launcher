@@ -12,6 +12,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import com.nimbus.launcher.Launcher
 import com.nimbus.launcher.service.BadgeService
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -171,6 +172,11 @@ object NowPlaying {
     /** Opens the playing app (its session activity, or its launcher activity). */
     fun open(ctx: Context): Boolean {
         val c = controller ?: return false
+        if (ctx is Launcher && ctx.lockedApp(c.packageName) != null) { ctx.withAppLock(c.packageName) { start(ctx, c) }; return true }
+        return start(ctx, c)
+    }
+
+    private fun start(ctx: Context, c: MediaController): Boolean {
         val pi = c.sessionActivity
         if (pi != null) {
             try {

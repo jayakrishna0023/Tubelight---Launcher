@@ -26,6 +26,13 @@ data class MoneyNotice(val amountPaise: Long, val pkg: String) {
         /** Exact package names only. A label with "Pay" or "Bank" in it proves nothing. */
         fun isSource(pkg: String) = pkg in PayApps.KNOWN || isSms(pkg)
 
+        /**
+         * Payment apps have chats too, and a contact can write "You received ₹5000". A conversation is never a receipt.
+         * Text messages are conversations by nature: those go by their sender instead.
+         */
+        fun isChat(pkg: String, category: String?, style: String?, hasMessages: Boolean) =
+            !isSms(pkg) && (hasMessages || category == "msg" || style?.contains("MessagingStyle") == true)
+
         private const val MAX_LENGTH = 1000
         // A notification title is never an authenticated sender, even for these bank headers.
         private val SENDER = Regex("^[A-Z]{2}-(?:HDFCBK|SBIUPI|SBIINB|SBIPSG|ICICIB|ICICIT|AXISBK|KOTAKB|BOBSMS|CANBNK|PNBSMS|INDBNK|IDFCFB|FEDBNK)(?:-[ST])?$")

@@ -393,11 +393,14 @@ class MoneyActivity : MoneyScreen() {
     }
 
     override fun finish() {
-        // The screen lock wasn't passed, so nothing was exported: don't leave the empty file behind
+        // The screen lock wasn't passed, so nothing was exported: don't leave the empty file behind.
+        // An older file picked to be replaced still has its contents, and stays.
         exportTo?.let { uri ->
             exportTo = null
             val resolver = applicationContext.contentResolver
-            Exec.io.execute { runCatching { DocumentsContract.deleteDocument(resolver, uri) } }
+            Exec.io.execute { runCatching {
+                if (resolver.openFileDescriptor(uri, "r")?.use { it.statSize } == 0L) DocumentsContract.deleteDocument(resolver, uri)
+            } }
         }
         super.finish()
     }

@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.SystemClock
+import com.nimbus.launcher.Launcher
 
 /**
  * The default music app: what the Music widget (and the Smart Stack's music card) opens when nothing
@@ -55,6 +56,10 @@ object MusicApp {
         val p = pkg(ctx)
         val i = p?.let { ctx.packageManager.getLaunchIntentForPackage(it) }
             ?: Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_MUSIC)
+        if (p != null && ctx is Launcher && ctx.lockedApp(p) != null) {
+            ctx.withAppLock(p) { try { ctx.startActivity(i) } catch (_: Exception) {} }
+            return true
+        }
         return try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (e: Exception) { false }
     }
 

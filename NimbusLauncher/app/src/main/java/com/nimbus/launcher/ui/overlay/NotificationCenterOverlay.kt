@@ -72,7 +72,7 @@ class NotificationCenterOverlay(L: Launcher) : Overlay(L) {
             val n = sbn.notification
             n != null && (n.flags and Notification.FLAG_GROUP_SUMMARY) == 0 &&
                 ((n.flags and Notification.FLAG_FOREGROUND_SERVICE) == 0 || n.category == Notification.CATEGORY_TRANSPORT) &&
-                sbn.packageName != L.packageName &&
+                sbn.packageName != L.packageName && !L.isHiddenApp(sbn.packageName) &&
                 (n.extras.getCharSequence(Notification.EXTRA_TITLE) != null || n.extras.getCharSequence(Notification.EXTRA_TEXT) != null)
         }.sortedByDescending { it.postTime }
     }
@@ -131,7 +131,7 @@ class NotificationCenterOverlay(L: Launcher) : Overlay(L) {
     private fun onClearTapped(b: ClearButton) {
         if (!clearArmed) { clearArmed = true; b.armed = true; b.requestLayout(); b.invalidate(); return }
         clearArmed = false
-        try { BadgeService.instance?.cancelAllNotifications() } catch (_: Exception) {}
+        try { BadgeService.instance?.cancelNotifications(notifications().filter { it.isClearable }.map { it.key }.toTypedArray()) } catch (_: Exception) {}
         haptic(android.view.HapticFeedbackConstants.CONFIRM)
         for (i in 0 until col.childCount) {
             val v = col.getChildAt(i)
@@ -140,7 +140,9 @@ class NotificationCenterOverlay(L: Launcher) : Overlay(L) {
         Exec.main.postDelayed({ if (!closing) render() }, 420)
     }
 
-    private fun open(sbn: StatusBarNotification) {
+    private fun open(sbn: StatusBarNotification) = L.withAppLock(sbn.packageName) { openNow(sbn) }
+
+    private fun openNow(sbn: StatusBarNotification) {
         val n = sbn.notification
         val pi: PendingIntent? = n.contentIntent
         var ok = false
@@ -181,8 +183,9 @@ class NotificationCenterOverlay(L: Launcher) : Overlay(L) {
         private val tp = TextPaint(Paint.ANTI_ALIAS_FLAG)
         private val rf = RectF()
         private val n = sbn.notification
-        private val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        private val body = (n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: n.extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
+        private val locked = L.lockedApp(pkg) != null
+        private val title = if (locked) "" else n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+        private val body = if (locked) "Locked. Tap to open." else (n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: n.extras.getCharSequence(Notification.EXTRA_TEXT))?.toString().orEmpty()
         private val app = label(pkg)
         private val icon: Bitmap? = iconFor(pkg)
         private val slop = ViewConfiguration.get(L).scaledTouchSlop

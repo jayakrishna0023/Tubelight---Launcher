@@ -74,6 +74,7 @@ internal class ReceiptSources(private val ctx: Context) {
         val n = sbn.notification ?: return null
         if (sbn.isOngoing || n.visibility == Notification.VISIBILITY_SECRET ||
             n.flags and (Notification.FLAG_GROUP_SUMMARY or Notification.FLAG_FOREGROUND_SERVICE) != 0) return null
+        if (MoneyNotice.isChat(pkg, n.category, n.extras.getString(Notification.EXTRA_TEMPLATE), n.extras.containsKey(Notification.EXTRA_MESSAGES))) return null
         if (sbn.postTime !in now - 30_000L..now + 5_000L) return null
         if (n.`when` != 0L && n.`when` !in now - 120_000L..now + 5_000L) return null
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()

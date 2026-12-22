@@ -192,6 +192,18 @@ class LauncherModel(private val app: NimbusApp) {
         layout.normalize(app.prefs.gridCols, app.prefs.gridRows, app.prefs.dockCount) { !appsKnown || byKey.containsKey(it) }
     }
 
+    /** Takes hidden apps off Home, out of folders and out of the dock. */
+    fun dropHidden() {
+        if (!loaded) return
+        for (key in app.prefs.hiddenApps) {
+            layout.allItems().filter { it is AppItem && it.key == key }.toList().forEach { layout.remove(it) }
+            layout.allItems().filterIsInstance<FolderItem>().forEach { it.apps.remove(key) }
+        }
+        normalize()
+        saveLayout()
+        noteIfEmptied()
+    }
+
     /** Never writes before the saved layout was read: that would replace it with an empty one. */
     fun saveLayout() {
         if (!loaded || !appsKnown) return

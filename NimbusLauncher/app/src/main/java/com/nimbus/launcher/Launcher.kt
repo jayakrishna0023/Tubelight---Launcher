@@ -1211,30 +1211,22 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     }
 
     /** App Lock: fingerprint (or PIN) via the system BiometricPrompt before opening a locked app. */
-    fun authenticate(title: String, onOk: () -> Unit) {
-        try {
-            val b = android.hardware.biometrics.BiometricPrompt.Builder(this)
-                .setTitle("Unlock $title")
-                .setSubtitle("Tubelight App Lock")
-            if (Build.VERSION.SDK_INT >= 30) {
-                b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-            }
-            val bm = getSystemService(android.hardware.biometrics.BiometricManager::class.java)
-            val can = bm?.canAuthenticate(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-            if (can != null && can != android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS) {
-                toast("Set up a fingerprint or screen lock first (Settings › Password & security)")
-                return
-            }
-            b.build().authenticate(android.os.CancellationSignal(), mainExecutor, object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
-                override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) { onOk() }
-                override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
-                    if (errorCode != android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_USER_CANCELED &&
-                        errorCode != android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_CANCELED) toast(errString ?: "Authentication failed")
-                }
-            })
-        } catch (e: Exception) {
-            toast("Set a screen lock first to use App Lock")
-        }
+    fun authenticate(title: String, onOk: () -> Unit) = com.nimbus.launcher.util.AppLock.ask(this, title, onOk)
+
+    fun lockedApp(pkg: String): AppInfo? {
+        val locked = prefs.lockedApps
+        return if (locked.isEmpty()) null else model.apps.firstOrNull { it.pkg == pkg && it.key in locked }
+    }
+
+    fun isHiddenApp(pkg: String): Boolean {
+        val hidden = prefs.hiddenApps
+        return hidden.isNotEmpty() && model.apps.any { it.pkg == pkg && it.key in hidden }
+    }
+
+    /** For notifications, music and other ways into an app that don't go through [launchApp]. */
+    fun withAppLock(pkg: String, open: () -> Unit) {
+        val a = lockedApp(pkg)
+        if (a == null) open() else authenticate(a.label, open)
     }
 
     private fun launchAppNow(a: AppInfo, v: View?, shortcut: ShortcutInfo?) {
@@ -1686,11 +1678,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
 
     private fun hideApp(a: AppInfo) {
         prefs.hiddenApps = prefs.hiddenApps + a.key
-        model.layout.findApp(a.key)?.let { model.layout.remove(it) }
-        model.layout.allItems().filterIsInstance<FolderItem>().forEach { it.apps.remove(a.key) }
-        model.normalize()
-        model.saveLayout()
-        model.noteIfEmptied()
+        model.dropHidden()
         rebindPages(true)
         library?.markDirty()
         overlays.find<FolderOverlay>()?.dismiss()
@@ -1831,7 +1819,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         }
         if (K.REDUCE_TRANSPARENCY in keys || K.WIDGET_STYLE in keys || "dock_shelf" in keys) { applyProfileToViews(); Glass.invalidateAll(); WidgetRegistry.refreshAll() }
         if (keys.any { it in setOf(K.TODAY_ENABLED, K.LIBRARY_ENABLED, K.HIDDEN_APPS, K.BADGE_STYLE, K.LAYOUT_VERSION) }) {
-            if (K.HIDDEN_APPS in keys) model.normalize()
+            if (K.HIDDEN_APPS in keys) model.dropHidden()
             rebindPages(false)
             library?.markDirty()
             if (workspace.hasLibrary && workspace.currentPage == workspace.childCount - 1) library?.onShown()

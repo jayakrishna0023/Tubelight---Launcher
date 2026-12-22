@@ -17,6 +17,15 @@ class MoneyNoticeTest {
         assertEquals(50000L, amount("You received ₹500 from Ajay. Available balance ₹1,800"))
     }
 
+    @Test fun chatsInPaymentAppsAreNotReceipts() {
+        assertTrue(MoneyNotice.isChat(app, "msg", null, false))
+        assertTrue(MoneyNotice.isChat(app, null, "android.app.Notification\$MessagingStyle", false))
+        assertTrue(MoneyNotice.isChat(app, null, null, true))
+        assertFalse(MoneyNotice.isChat(app, null, "android.app.Notification\$BigTextStyle", false))
+        assertFalse(MoneyNotice.isChat(app, "status", null, false))
+        assertFalse(MoneyNotice.isChat(sms, "msg", "android.app.Notification\$MessagingStyle", true))
+    }
+
     @Test fun rejectUntrustedSources() {
         val body = "Your a/c XX1234 credited with Rs 500.00."
         assertEquals(50000L, amount(body, "AD-HDFCBK-S", sms))

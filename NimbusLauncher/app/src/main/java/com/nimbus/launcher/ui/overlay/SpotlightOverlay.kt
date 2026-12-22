@@ -372,7 +372,7 @@ class SpotlightOverlay(L: Launcher) : Overlay(L) {
         )
         // Ask an AI app you have installed (the question is only sent when you tap)
         val ai = listOf("com.anthropic.claude" to "Claude", "com.openai.chatgpt" to "ChatGPT", "com.google.android.apps.bard" to "Gemini")
-            .filter { context.packageManager.getLaunchIntentForPackage(it.first) != null }
+            .filter { !L.isHiddenApp(it.first) && L.lockedApp(it.first) == null && context.packageManager.getLaunchIntentForPackage(it.first) != null }
         if (q.length >= 3 && ai.isNotEmpty()) {
             header("Ask AI")
             card(ai.map { (pkg, name) ->

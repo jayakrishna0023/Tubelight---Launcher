@@ -49,13 +49,15 @@ open class NotificationsWidget(L: Launcher) : WidgetView(L) {
         items = if (svc == null) emptyList() else try {
             svc.activeNotifications.filter { sbn ->
                 val n = sbn.notification
-                n != null && !sbn.isOngoing && sbn.packageName != L.packageName && (only == null || sbn.packageName in only!!) &&
+                n != null && !sbn.isOngoing && sbn.packageName != L.packageName && !L.isHiddenApp(sbn.packageName) && (only == null || sbn.packageName in only!!) &&
                     (n.flags and Notification.FLAG_GROUP_SUMMARY) == 0 && (n.flags and Notification.FLAG_FOREGROUND_SERVICE) == 0
             }.sortedByDescending { it.postTime }.mapNotNull { sbn ->
                 val ex = sbn.notification.extras
                 val title = (ex.getCharSequence(Notification.EXTRA_TITLE) ?: "").toString().trim()
                 val text = (ex.getCharSequence(Notification.EXTRA_TEXT) ?: ex.getCharSequence(Notification.EXTRA_BIG_TEXT) ?: "").toString().trim()
-                if (title.isEmpty() && text.isEmpty()) null else Item(sbn.packageName, title, text, sbn.postTime, sbn.notification.contentIntent)
+                if (title.isEmpty() && text.isEmpty()) null
+                else if (L.lockedApp(sbn.packageName) != null) Item(sbn.packageName, "", "Locked. Tap to open.", sbn.postTime, sbn.notification.contentIntent)
+                else Item(sbn.packageName, title, text, sbn.postTime, sbn.notification.contentIntent)
             }.take(6)
         } catch (e: Exception) { emptyList() }
         invalidate()
@@ -106,6 +108,10 @@ open class NotificationsWidget(L: Launcher) : WidgetView(L) {
         }
         val it = rows.firstOrNull { r -> r.first.contains(x, y) }?.second
         if (it == null) { onHeaderTap(); return }
+        L.withAppLock(it.pkg) { open(it) }
+    }
+
+    private fun open(it: Item) {
         val pi = it.intent
         var ok = false
         if (pi != null) try {
@@ -131,8 +137,9 @@ class MailWidget(L: Launcher) : NotificationsWidget(L) {
     override val heading = "Mail"
     override val emptyText = "No new mail"
     override fun onHeaderTap() {
-        val i = only.firstNotNullOfOrNull { L.packageManager.getLaunchIntentForPackage(it) }
+        val pkg = only.firstOrNull { L.packageManager.getLaunchIntentForPackage(it) != null }
+        val i = pkg?.let { L.packageManager.getLaunchIntentForPackage(it) }
             ?: android.content.Intent.makeMainSelectorActivity(android.content.Intent.ACTION_MAIN, android.content.Intent.CATEGORY_APP_EMAIL)
-        try { L.startActivity(i) } catch (_: Exception) {}
+        L.withAppLock(pkg.orEmpty()) { try { L.startActivity(i) } catch (_: Exception) {} }
     }
 }

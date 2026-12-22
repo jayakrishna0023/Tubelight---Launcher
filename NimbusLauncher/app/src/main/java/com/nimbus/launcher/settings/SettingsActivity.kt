@@ -26,6 +26,7 @@ import com.nimbus.launcher.optimizer.OptimizerActivity
 import com.nimbus.launcher.ui.overlay.IosAlert
 import com.nimbus.launcher.ui.overlay.SearchEngine
 import com.nimbus.launcher.util.Anim
+import com.nimbus.launcher.util.AppLock
 import com.nimbus.launcher.util.Exec
 import com.nimbus.launcher.util.Fonts
 import com.nimbus.launcher.util.Glyph
@@ -95,8 +96,10 @@ class SettingsActivity : Activity() {
             android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
         )
         stack += "root" to "Settings"
-        intent.getStringExtra("page")?.let { id -> stack += id to titleFor(id) }
+        val first = intent.getStringExtra("page")
+        if (first != null && !guarded(first)) stack += first to titleFor(first)
         render(false)
+        if (first != null && guarded(first)) push(first)
     }
 
     override fun onResume() {
@@ -110,9 +113,21 @@ class SettingsActivity : Activity() {
         if (stack.size > 1) pop() else super.onBackPressed()
     }
 
-    internal fun push(id: String) {
-        stack += id to titleFor(id)
-        render(true, forward = true)
+    internal fun push(id: String) = AppLock.guard(this, titleFor(id), guarded(id)) {
+        if (stack.last().first != id) {
+            stack += id to titleFor(id)
+            render(true, forward = true)
+        }
+    }
+
+    /** Pages that say or change which apps are locked or hidden. */
+    private fun guarded(id: String) = (id == "applock" && prefs.lockedApps.isNotEmpty()) ||
+        (id == "hidden" && (prefs.hiddenApps.isNotEmpty() || prefs.lockedApps.isNotEmpty()))
+
+    /** They close when you leave Settings, so coming back asks again. */
+    override fun onStop() {
+        super.onStop()
+        if (!isChangingConfigurations && stack.size > 1 && guarded(stack.last().first)) { stack.removeAt(stack.size - 1); render(false) }
     }
 
     private fun pop() {
@@ -937,15 +952,20 @@ class SettingsActivity : Activity() {
         val (sv, col) = ui.page()
         val g = ui.group(col)
         ui.row(g, Glyph.DOWNLOAD, Palette.blue, "Export Backup", chevron = false) {
-            val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
-                .putExtra(Intent.EXTRA_TITLE, "nimbus-backup.json")
-            try { startActivityForResult(i, REQ_EXPORT) } catch (e: Exception) { toast("No file manager available") }
+            AppLock.guard(this, "Export Backup", guarded("hidden")) {
+                val i = Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json")
+                    .putExtra(Intent.EXTRA_TITLE, "nimbus-backup.json")
+                try { startActivityForResult(i, REQ_EXPORT) } catch (e: Exception) { toast("No file manager available") }
+            }
         }
+        // Both files hold the lists of locked and hidden apps, and restoring replaces them
         ui.row(g, Glyph.UPLOAD, Palette.green, "Restore Backup", chevron = false) {
-            val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            try { startActivityForResult(i, REQ_IMPORT) } catch (e: Exception) { toast("No file manager available") }
+            AppLock.guard(this, "Restore Backup", guarded("hidden")) {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+                try { startActivityForResult(i, REQ_IMPORT) } catch (e: Exception) { toast("No file manager available") }
+            }
         }
-        ui.footer(col, "The backup contains your Home Screen layout, folders and all Tubelight settings (no personal data). Android widgets need to be added again after restoring.")
+        ui.footer(col, "The backup contains your Home Screen layout, folders and Tubelight settings, including your note, checklist, weather city and the lists of locked and hidden apps. The file isn't encrypted, so keep it private. Your Money log is never in it. Android widgets need to be added again after restoring.")
         return sv
     }
 

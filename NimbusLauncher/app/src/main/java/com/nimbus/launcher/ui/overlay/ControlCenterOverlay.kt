@@ -482,7 +482,7 @@ class ControlCenterOverlay(L: Launcher) : Overlay(L) {
                     else -> if (m.playbackState?.state == PlaybackState.STATE_PLAYING) tc.pause() else tc.play()
                 }
             } else {
-                m.sessionActivity?.let { try { it.send() } catch (_: Exception) {} ; dismiss(false) }
+                m.sessionActivity?.let { L.withAppLock(m.packageName) { try { it.send() } catch (_: Exception) {} ; dismiss(false) } }
             }
             postDelayed({ invalidate() }, 300)
             return true
