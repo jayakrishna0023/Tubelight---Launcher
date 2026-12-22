@@ -272,8 +272,8 @@ class MoneyActivity : MoneyScreen() {
             val out = modes.action("Spent") { incoming = false; paint() }
             val into = modes.action("Received") { incoming = true; paint() }
             paint = {
-                out.text = if (incoming) "Spent" else "✓ Spent"
-                into.text = if (incoming) "✓ Received" else "Received"
+                out.choose(!incoming)
+                into.choose(incoming)
             }
             paint()
         }

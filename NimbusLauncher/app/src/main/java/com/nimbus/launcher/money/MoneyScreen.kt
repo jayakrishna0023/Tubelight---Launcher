@@ -253,15 +253,26 @@ abstract class MoneyScreen : Activity() {
             isAllCaps = false
             typeface = Fonts.semibold
             textSize = 16f
-            setTextColor(if (primary) (if (Palette.dark) Color.BLACK else Color.WHITE) else color)
             minHeight = 48.dp
+            stateListAnimator = null // flat: its shadow is cut off in rows
             setPadding(12.dp, 10.dp, 12.dp, 10.dp)
             backgroundTintList = null
-            background = RippleDrawable(android.content.res.ColorStateList.valueOf(color.withAlpha(0.20f)),
-                card(if (primary) color else Palette.cell, 15), null)
+            fill(primary, color)
             filterTouchesWhenObscured = true
             setOnClickListener { if (active) click() }
         }.also { place(it) }
+
+    /** Filled for the main action or the chosen option, plain otherwise. */
+    protected fun android.widget.Button.fill(on: Boolean, color: Int = accent) {
+        setTextColor(if (on) (if (Palette.dark) Color.BLACK else Color.WHITE) else color)
+        background = RippleDrawable(android.content.res.ColorStateList.valueOf(color.withAlpha(0.20f)), card(if (on) color else Palette.cell, 15), null)
+    }
+
+    protected fun android.widget.Button.choose(on: Boolean) {
+        fill(on)
+        isSelected = on
+        stateDescription = if (on) "Selected" else null
+    }
 
     /** A row that scrolls sideways, for chips and app icons. */
     protected fun LinearLayout.strip(gap: Int = 8) = LinearLayout(context).also {
@@ -276,7 +287,7 @@ abstract class MoneyScreen : Activity() {
 
     protected fun LinearLayout.purposeChips(into: EditText) {
         val chips = strip()
-        for (name in Purposes.BUILT_IN) chips.chip(name) { into.setText(name); into.setSelection(name.length) }
+        for (name in Purposes.BUILT_IN) chips.chip(name) { into.error = null; into.setText(name); into.setSelection(name.length) }
     }
 
     protected fun field(prompt: String, max: Int, initial: String = "", numeric: Boolean = false) =

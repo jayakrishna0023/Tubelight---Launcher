@@ -109,8 +109,8 @@ class PaySheetActivity : MoneyScreen() {
         val save = column.action("Log spent only") { submit(null) }
         column.action("Cancel", color = subtle) { finish() }
         modeChanged = {
-            out.text = if (received) "Spent" else "✓ Spent"
-            incoming.text = if (received) "✓ Received" else "Received"
+            out.choose(!received)
+            incoming.choose(received)
             for (v in listOf(upi, explain, apps)) v.visibility = if (received) View.GONE else View.VISIBLE
             save.text = if (received) "Log received" else "Log spent only"
         }

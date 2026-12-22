@@ -136,10 +136,9 @@ class LauncherModel(private val app: NimbusApp) {
             Exec.main.post {
                 apps = list
                 byKey = map
-                // The apps only arrived now, after the first start gave up waiting for them
-                val late = !appsKnown
                 appsKnown = true
-                if (late && layout.dock.isEmpty() && !app.prefs.sp.getBoolean("wizard_done", false) &&
+                // On a new phone Android lists its apps bit by bit: until setup is finished, a Home built too early is built again
+                if (layout.dock.isEmpty() && !app.prefs.sp.getBoolean("wizard_done", false) &&
                     !app.prefs.sp.getBoolean(PREF_EMPTIED, false)) layout = buildDefault(list)
                 val placed = layout.appKeys()
                 if (app.prefs.newAppsToHome) appendApps(layout, newKeys.filter { it !in placed })
