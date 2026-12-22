@@ -228,6 +228,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         invalidateDynamicIcons()
         updateTiltSensor(true)
         homeShake.resume()
+        model.askAgain()
         if (stopped && bound) playHomeEntrance()
         stopped = false
         if (bound && !prefs.onboarded) {
@@ -532,9 +533,10 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
             }
         }
         cleanOrphanWidgets()
-        if (!prefs.onboarded && !stopped) {
+        if (!stopped) {
             prefs.onboarded = true
-            Exec.main.postDelayed({ setupWizard() }, 700)
+            // Also after a restart in the middle of setup: the apps may load only after onResume
+            if (!prefs.sp.getBoolean("wizard_done", false)) Exec.main.postDelayed({ setupWizard() }, 700)
         }
     }
 

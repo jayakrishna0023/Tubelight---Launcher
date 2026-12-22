@@ -121,8 +121,18 @@ class LauncherModel(private val app: NimbusApp) {
                 waiting.clear()
                 todo.forEach { it() }
                 notifyChanged(APPS or LAYOUT)
+                if (!ready) askAgain()
             }
         }
+    }
+
+    private var asking = false
+    /** While Android still hides the other apps, keeps asking for them: every 2 seconds for a minute, and when you come Home. */
+    fun askAgain(tries: Int = 30) {
+        if (!loaded || appsKnown || asking) return
+        asking = true
+        reloadApps()
+        Exec.main.postDelayed({ asking = false; if (tries > 1) askAgain(tries - 1) }, 2_000)
     }
 
     /** Re-queries apps after install/uninstall/update and reconciles the home screen. */
@@ -140,6 +150,7 @@ class LauncherModel(private val app: NimbusApp) {
             Exec.main.post {
                 apps = list
                 byKey = map
+                val late = !appsKnown
                 appsKnown = true
                 // On a new phone Android lists its apps bit by bit. A Home built too early is built again,
                 // but only while setup isn't finished and nobody has changed anything on it.
@@ -151,6 +162,8 @@ class LauncherModel(private val app: NimbusApp) {
                     val placed = layout.appKeys()
                     appendApps(layout, newKeys.filter { it !in placed })
                 }
+                // A style picked before the apps were known couldn't fill the dock
+                if (late && builtJson != null && layout.dock.isEmpty()) defaultDockKeys().forEach { layout.dock.add(AppItem(Ids.next(), it)) }
                 normalize()
                 if (untouched) builtJson = layout.toJson().toString()
                 saveLayout()
