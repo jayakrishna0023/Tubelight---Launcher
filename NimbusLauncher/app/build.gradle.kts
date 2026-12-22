@@ -13,8 +13,8 @@ android {
         // Realme Narzo 50 Pro 5G ships with Android 12 (API 31), upgradable to Android 13.
         minSdk = 31
         targetSdk = 35
-        versionCode = 31
-        versionName = "3.1.0"
+        versionCode = 32
+        versionName = "3.1.1"
     }
 
     // Editions can update one another when signed with the same key. Each

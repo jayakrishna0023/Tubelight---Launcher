@@ -27,7 +27,7 @@ class WallFxView(context: Context) : View(context), Choreographer.FrameCallback 
     private var running = false
     private var lastFrame = 0L
     private val power = context.getSystemService(PowerManager::class.java)
-    var mode = "weather" // "off", "weather", "rain", "snow", "stars", "glow"
+    var mode = "off" // "off", "weather", "rain", "snow", "stars", "glow"
 
     init { isClickable = false; isFocusable = false }
 

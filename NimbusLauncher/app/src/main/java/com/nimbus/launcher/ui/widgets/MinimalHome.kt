@@ -29,13 +29,13 @@ class MinimalClockWidget(l: Launcher) : WidgetView(l) {
         val date = DateFormat.format(DateFormat.getBestDateTimePattern(Locale.getDefault(), "EEE MMM d"), now).toString()
         val meridiem = if (hour24) "" else DateFormat.format("a", now).toString()
         val color = Glass.contentColor
-        val left = min(14f.dp, w * .045f)
+        val left = min(6f.dp, w * .025f)
         val width = (w - 2 * left).coerceAtLeast(1f)
         val compact = h < 120f.dp
         val datesize = min(16f.sp, h * if (compact) .22f else .105f)
         dateTop = h - datesize * 1.65f
         val digits = hour + ":" + minutes
-        tp.setShadowLayer(6f.dp, 0f, 1.5f.dp, 0x50000000)
+        tp.clearShadowLayer()
         tp.typeface = Fonts.light
         tp.textSize = 100f
         val lines = if (compact) 1 else 2
@@ -50,7 +50,7 @@ class MinimalClockWidget(l: Launcher) : WidgetView(l) {
             text(c, meridiem, x, y - .04f * fs, min(fs * .3f, 15f.sp), color, Fonts.semibold, maxW = w-left-x)
         }
         if (!compact) text(c, minutes, left, y + fs * .94f, fs, color, Fonts.light)
-        text(c, date, left + fs * .035f, h - datesize * .36f, datesize, color, Fonts.semibold, maxW = width)
+        text(c, date, left + fs * .035f, h - datesize * .36f, datesize, color, Fonts.medium, maxW = width)
         tp.clearShadowLayer()
         contentDescription = "$digits $meridiem, $date"
     }

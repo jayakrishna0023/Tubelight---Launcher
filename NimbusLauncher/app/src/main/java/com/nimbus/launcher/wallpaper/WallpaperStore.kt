@@ -26,6 +26,13 @@ object Wallpapers {
 
     private fun c(hex: Long) = hex.toInt()
 
+    // Append colors so existing wallpaper choices keep their persisted indices.
+    private fun solid(name: String, rgb: Int) = Spec(name, rgb, rgb, emptyList())
+    private val solids = listOf(
+        solid("Charcoal", 0xFF1B1D20.toInt()), solid("Ink", 0xFF112135.toInt()),
+        solid("Black", 0xFF000000.toInt()), solid("Pine", 0xFF203A34.toInt()),
+        solid("Stone", 0xFF46433F.toInt()), solid("Plum", 0xFF382C3B.toInt())
+    )
     val all = listOf(
         Spec("Aurora", c(0xFF0B1026), c(0xFF1B1F4B), listOf(
             Blob(0.15f, 0.18f, 0.62f, c(0xFF7B5CFF)), Blob(0.92f, 0.38f, 0.58f, c(0xFF00C2FF)),
@@ -56,10 +63,15 @@ object Wallpapers {
         Spec("Rose", c(0xFF2C1A1D), c(0xFFB76E79), listOf(
             Blob(0.2f, 0.15f, 0.55f, c(0xFFF4A9A8)), Blob(0.9f, 0.55f, 0.6f, c(0xFF8E2DE2)),
             Blob(0.3f, 0.95f, 0.55f, c(0xFFFFC3A0))))
-    ) + LightStudies.catalog.mapIndexed { index, s -> Spec(s.name, s.sky, s.low, emptyList(), index) }
+    ) + LightStudies.catalog.mapIndexed { index, s -> Spec(s.name, s.sky, s.low, emptyList(), index) } + solids
+    val defaultIndex = all.size - solids.size
 
     fun render(spec: Spec, w: Int, h: Int): Bitmap {
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        if (spec.top == spec.bottom && spec.blobs.isEmpty() && spec.studyIndex < 0) {
+            bmp.eraseColor(spec.top)
+            return bmp
+        }
         if (spec.studyIndex >= 0) {
             val renderer = LightStudies.Renderer(LightStudies.catalog[spec.studyIndex], w, h)
             val row = IntArray(w)
@@ -114,7 +126,7 @@ class WallpaperStore(private val ctx: Context, private val prefs: Prefs) {
         val (w, h) = screenSize()
         val base: Bitmap? = when (prefs.wallpaperMode) {
             "system" -> null
-            "photo" -> decodePhoto(w, h) ?: Wallpapers.render(Wallpapers.all[0], w / 2, h / 2)
+            "photo" -> decodePhoto(w, h) ?: Wallpapers.render(Wallpapers.all[Wallpapers.defaultIndex], w / 2, h / 2)
             else -> Wallpapers.render(Wallpapers.all[prefs.wallpaperIndex.coerceIn(0, Wallpapers.all.size - 1)], w / 2, h / 2)
         }
         val wp = if (base != null && dark && prefs.wallpaperDimDark) dim(base, 0.24f) else base

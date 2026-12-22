@@ -151,7 +151,7 @@ class SettingsActivity : Activity() {
 
     private fun titleFor(id: String) = when (id) {
         "shake" -> "Shake for Pay & Log"; "money" -> "Money"; "extras" -> "Layouts & Shortcuts"; "look" -> "Look & Feel"; "fit" -> "Fit This Phone"
-        "home" -> "Home Screen"; "dock" -> "Dock"; "icons" -> "App Icons"; "wallpaper" -> "Wallpaper"
+        "home" -> "Home Screen"; "dock" -> "Dock"; "icons" -> "App Icons"; "collection" -> "Wallpaper collection"; "wallpaper" -> "Wallpaper"
         "appearance" -> "Appearance"; "gestures" -> "Gestures"; "today" -> "Today View"; "library" -> "App Pages"
         "search" -> "Search"; "badges" -> "Notification Badges"; "hidden" -> "Hidden Apps"; "performance" -> "Performance"
         "backup" -> "Backup & Restore"; "about" -> "About"; "effects" -> "Page Transition"; "applock" -> "App Lock"; "island" -> "Dynamic Island"; "shortcuts" -> "Shortcut Apps"; "modes" -> "Modes & Automation"; "musicapp" -> "Music App"; "payapp" -> "Payment App"; "mindful" -> "Mindful Pause & Focus"; "setup" -> "Setup & Home Style"; "keepalive" -> "Keep Tubelight Running"
@@ -163,6 +163,7 @@ class SettingsActivity : Activity() {
         id == "home" -> homePage()
         id == "dock" -> dockPage()
         id == "icons" -> iconsPage()
+        id == "collection" -> wallpaperPage(collection = true)
         id == "wallpaper" -> wallpaperPage()
         id == "appearance" -> appearancePage()
         id == "gestures" -> gesturesPage()
@@ -419,11 +420,22 @@ class SettingsActivity : Activity() {
         return sv
     }
 
-    private fun wallpaperPage(): View {
+    private fun wallpaperPage(collection: Boolean = false): View {
         val (sv, col) = ui.page()
-        val fxNow = prefs.sp.getString("wall_fx", "weather") ?: "weather"
-        val gfx = ui.group(col, "Live effects on your wallpaper")
-        for ((id, label) in listOf("weather" to "Match the weather (rain, snow, stars, glow)", "rain" to "Rain", "snow" to "Snow", "stars" to "Stars", "glow" to "Floating light", "off" to "Off"))
+        com.nimbus.launcher.wallpaper.WallpaperGallery.add(this, col, ui, prefs, solidsOnly = !collection) {
+            bump(Prefs.K.WALLPAPER_VERSION)
+            refresh()
+        }
+        if (collection) return sv
+        val g = ui.group(col, "More backgrounds")
+        ui.row(g, Glyph.WALLPAPER, Palette.cyan, "Choose from Photos", if (prefs.wallpaperMode == "photo") "In use" else null) { pickPhoto() }
+        ui.checkRow(g, "Use System Wallpaper", prefs.wallpaperMode == "system", "Use the background set on your phone") {
+            prefs.wallpaperMode = "system"; refresh()
+        }
+        ui.row(g, Glyph.GRID, Palette.indigo, "Wallpaper collection") { push("collection") }
+        val fxNow = prefs.sp.getString("wall_fx", "off") ?: "off"
+        val gfx = ui.group(col, "Live effects")
+        for ((id, label) in listOf("off" to "Off", "weather" to "Match the weather", "rain" to "Rain", "snow" to "Snow", "stars" to "Stars", "glow" to "Floating light"))
             ui.checkRow(gfx, label, fxNow == id) { prefs.sp.edit().putString("wall_fx", id).apply(); refresh() }
         ui.footer(col, "Runs only while the Home Screen is showing, at a battery-friendly 30 fps, and pauses in Battery Saver.")
         val DW = com.nimbus.launcher.util.DailyWallpaper
@@ -433,15 +445,6 @@ class SettingsActivity : Activity() {
             toast("Getting today's photo…"); DW.apply(this) { ok -> toast(if (ok) "Wallpaper updated" else "Couldn't get the photo. Check your internet.") }
         }
         ui.footer(col, "Inspired by Olauncher. Only bing.com is contacted, once a day, and only when this is on.")
-        com.nimbus.launcher.wallpaper.WallpaperGallery.add(this, col, ui, prefs) {
-            bump(Prefs.K.WALLPAPER_VERSION)
-            refresh()
-        }
-        val g = ui.group(col)
-        ui.row(g, Glyph.WALLPAPER, Palette.cyan, "Choose from Photos", if (prefs.wallpaperMode == "photo") "In use" else null) { pickPhoto() }
-        ui.checkRow(g, "Use System Wallpaper", prefs.wallpaperMode == "system", "Shows your current Realme wallpaper (less glass blur)") {
-            prefs.wallpaperMode = "system"; refresh()
-        }
         val g2 = ui.group(col, "Glass")
         val slider = IosSlider(this).apply { value = prefs.glassBlur / 100f; onRelease = { prefs.glassBlur = (it * 100).toInt() } }
         ui.custom(g2, slider)

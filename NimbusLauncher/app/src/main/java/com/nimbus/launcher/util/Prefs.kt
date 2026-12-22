@@ -69,7 +69,7 @@ class Prefs(context: Context) {
 
     // Wallpaper & look
     var wallpaperMode by str(K.WALLPAPER_MODE, "builtin")
-    var wallpaperIndex by int(K.WALLPAPER_INDEX, 0)
+    var wallpaperIndex by int(K.WALLPAPER_INDEX, com.nimbus.launcher.wallpaper.Wallpapers.defaultIndex)
     var wallpaperDimDark by bool(K.WALLPAPER_DIM, true)
     var glassBlur by int(K.GLASS_BLUR, 60)
     var widgetStyle by str(K.WIDGET_STYLE, "glass")

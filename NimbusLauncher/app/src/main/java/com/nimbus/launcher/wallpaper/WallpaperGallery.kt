@@ -24,7 +24,7 @@ object WallpaperGallery {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
 
-    fun add(a: Activity, col: LinearLayout, ui: Ui, prefs: Prefs, onSelected: () -> Unit) {
+    fun add(a: Activity, col: LinearLayout, ui: Ui, prefs: Prefs, solidsOnly: Boolean, onSelected: () -> Unit) {
         val window = a.windowManager.currentWindowMetrics.bounds
         val sw = minOf(window.width(), window.height()).coerceAtLeast(1)
         val sh = maxOf(window.width(), window.height()).coerceAtLeast(sw)
@@ -35,15 +35,20 @@ object WallpaperGallery {
         val thumbW = minOf(width, 124)
         val thumbH = (thumbW * aspect).roundToInt()
         val indexed = Wallpapers.all.withIndex()
-        val groups = indexed.groupBy { LightStudies.catalog.getOrNull(it.value.studyIndex)?.form?.title ?: "Classics" }
+        val groups = indexed.groupBy {
+            if (it.index >= Wallpapers.defaultIndex) "Solid colors"
+            else LightStudies.catalog.getOrNull(it.value.studyIndex)?.form?.title ?: "Classics"
+        }
 
-        for (title in LightStudies.Form.entries.map { it.title } + "Classics") {
+        val sections = if (solidsOnly) listOf("Solid colors") else LightStudies.Form.entries.map { it.title } + "Classics"
+        for (title in sections) {
             val list = groups[title] ?: continue
             ui.header(col, title)
             for (items in list.chunked(columns)) {
                 val row = LinearLayout(a).apply { gravity = Gravity.CENTER_HORIZONTAL }
                 col.addView(row, LinearLayout.LayoutParams(MATCH, WRAP))
                 for ((index, spec) in items) {
+                    val solid = index >= Wallpapers.defaultIndex
                     val chosen = prefs.wallpaperMode == "builtin" && prefs.wallpaperIndex == index
                     val tile = LinearLayout(a).apply {
                         orientation = LinearLayout.VERTICAL
@@ -52,9 +57,10 @@ object WallpaperGallery {
                         isFocusable = true
                         contentDescription = "${spec.name} wallpaper"
                         setOnClickListener {
-                            if (!chosen) {
+                            if (!chosen || (solid && prefs.sp.getString("wall_fx", "off") != "off")) {
                                 prefs.sp.edit().putString(Prefs.K.WALLPAPER_MODE, "builtin")
-                                    .putInt(Prefs.K.WALLPAPER_INDEX, index).apply()
+                                    .putInt(Prefs.K.WALLPAPER_INDEX, index)
+                                    .apply { if (solid) putString("wall_fx", "off") }.apply()
                                 onSelected()
                             }
                         }
@@ -70,7 +76,7 @@ object WallpaperGallery {
                             cornerRadius = 15f.dp
                         }
                     }
-                    tile.addView(image, LinearLayout.LayoutParams(MATCH, height))
+                    tile.addView(image, LinearLayout.LayoutParams(MATCH, if (solid) 62.dp else height))
                     tile.addView(TextView(a).apply {
                         gravity = Gravity.CENTER
                         setTextColor(if (chosen) Palette.accent else Palette.text)
@@ -78,6 +84,10 @@ object WallpaperGallery {
                         text = if (chosen) "✓ ${spec.name}" else spec.name
                         setPadding(0, 5.dp, 0, 12.dp)
                     }, LinearLayout.LayoutParams(MATCH, WRAP))
+                    if (solid) {
+                        image.setImageDrawable(android.graphics.drawable.ColorDrawable(spec.top))
+                        continue
+                    }
                     val key = "$index-$thumbW-$thumbH"
                     val cached = previews.get(key)
                     if (cached != null) image.setImageBitmap(cached) else image.post {

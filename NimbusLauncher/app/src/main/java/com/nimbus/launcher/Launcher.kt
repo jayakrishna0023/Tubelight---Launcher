@@ -218,7 +218,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         processDirtyPrefs()
         com.nimbus.launcher.util.Modes.tick(this)
         com.nimbus.launcher.util.DailyWallpaper.tick(this)
-        wallFx?.let { fx -> fx.mode = prefs.sp.getString("wall_fx", "weather") ?: "weather"; fx.post { fx.start() } }
+        wallFx?.let { fx -> fx.mode = prefs.sp.getString("wall_fx", "off") ?: "off"; fx.post { fx.start() } }
         WidgetRegistry.refreshAll()
         today?.refresh()
         applyRefreshRate()

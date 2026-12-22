@@ -9,7 +9,6 @@ import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
-import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
 import android.os.SystemClock
@@ -26,9 +25,7 @@ import com.nimbus.launcher.util.*
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Date
-import kotlin.math.cos
 import kotlin.math.min
-import kotlin.math.sin
 import kotlin.random.Random
 
 /** A widget made of a picture and a few lines of text. Lines are measured, so they never spill over whatever the font size. */
@@ -78,8 +75,6 @@ class AgendaWidget(L: Launcher) : BlockWidget(L) {
     private var events: List<Event> = emptyList()
     private var checked = 0L
     private var reading = false
-    private val badge = Path()
-    private var badgeR = 0f
     private fun allowed() = L.checkSelfPermission(Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED
 
     override fun refresh() {
@@ -113,25 +108,12 @@ class AgendaWidget(L: Launcher) : BlockWidget(L) {
     private fun whenOf(e: Event, now: Long) = AgendaText.at(now, e.start, e.end, java.time.ZoneId.systemDefault(),
         { DateFormat.getTimeFormat(L).format(Date(it)) }, { DateFormat.format("EEE", it).toString() })
 
-    /** Round badge with a soft scalloped edge, like a wax seal. */
     private fun drawBadge(c: Canvas, cx: Float, cy: Float, r: Float) {
-        if (badgeR != r) {
-            badgeR = r
-            badge.reset()
-            for (i in 0 until 144) {
-                val a = i * 2.0 * Math.PI / 144
-                val d = r * (0.945f + 0.055f * cos(a * 12).toFloat())
-                val x = d * sin(a).toFloat(); val y = -d * cos(a).toFloat()
-                if (i == 0) badge.moveTo(x, y) else badge.lineTo(x, y)
-            }
-            badge.close()
-        }
-        val fill = accentInk
-        p.style = Paint.Style.FILL; p.color = fill
-        c.save(); c.translate(cx, cy); c.drawPath(badge, p); c.restore()
-        glyph(c, Glyph.CALENDAR, cx, cy, r * 0.98f, Contrast.symbol(fill), 2f)
+        p.style = Paint.Style.FILL
+        p.color = (ink and 0x00ffffff) or 0x1A000000
+        c.drawCircle(cx, cy, r, p)
+        glyph(c, Glyph.CALENDAR, cx, cy, r * 1.08f, ink, 2f)
     }
-
     override fun drawContent(c: Canvas, w: Float, h: Float) {
         hits.clear()
         val now = System.currentTimeMillis()
@@ -139,7 +121,7 @@ class AgendaWidget(L: Launcher) : BlockWidget(L) {
         val bold = Fonts.semibold; val plain = Fonts.regular
         // Title and second line when there is no event to show
         val note: Pair<List<String>, List<String>>? = when {
-            !allowed() -> listOf("See your next event", "Next event") to listOf("Tap to allow calendar access", "Tap to allow")
+            !allowed() -> listOf("Calendar") to listOf("Connect to see events", "Connect calendar")
             list.isEmpty() && reading -> listOf("Checking calendar…", "Checking…") to listOf("Next 7 days")
             list.isEmpty() -> listOf("No upcoming events", "Nothing planned") to listOf("Next 7 days")
             else -> null
@@ -264,7 +246,7 @@ class VinylWidget(L: Launcher) : BlockWidget(L) {
         disc.style = Paint.Style.FILL
 
         val lr = r * .42f
-        val fill = accentInk
+        val fill = ink
         c.save()
         c.rotate(angle, cx, cy)
         if (art != null) {
@@ -285,7 +267,7 @@ class VinylWidget(L: Launcher) : BlockWidget(L) {
     }
 
     private fun playButton(c: Canvas, cx: Float, cy: Float, r: Float, playing: Boolean) {
-        val fill = accentInk
+        val fill = ink
         p.style = Paint.Style.FILL; p.color = fill
         c.drawCircle(cx, cy, r, p)
         glyph(c, if (playing) Glyph.PAUSE else Glyph.PLAY, cx, cy, r * .86f, Contrast.symbol(fill))
@@ -301,9 +283,9 @@ class VinylWidget(L: Launcher) : BlockWidget(L) {
         hits.clear()
         val tr = NowPlaying.track
         val playing = tr?.playing == true
-        val title = tr?.title?.let { AgendaText.title(it) } ?: "Nothing playing"
+        val title = tr?.title?.let { AgendaText.title(it) } ?: "Music"
         val sub = tr?.let { listOf(if (it.artist.isBlank()) "Now playing" else AgendaText.title(it.artist)) }
-            ?: listOf("Tap play to choose an app", "Tap to choose an app", "Choose an app")
+            ?: if (L.prefs.musicApp.isBlank()) listOf("Choose a player", "Choose app") else listOf("Open player")
         fun lines(big: Float, low: Float) = listOf(Line(title, big, ink, Fonts.semibold), Line(sub, low, text2, Fonts.regular, least(low)))
         when {
             isSlim -> {
