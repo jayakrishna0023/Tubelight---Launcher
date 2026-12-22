@@ -169,8 +169,6 @@ object IosAlert {
     }
 
     /** Dismisses the top-most alert; returns true if one was showing. */
-    fun isShowing(activity: Activity): Boolean = activity.findViewById<ViewGroup>(android.R.id.content)?.findViewWithTag<View>(TAG) != null
-
     fun dismissTop(activity: Activity): Boolean {
         val root = activity.findViewById<ViewGroup>(android.R.id.content) ?: return false
         for (i in root.childCount - 1 downTo 0) {
