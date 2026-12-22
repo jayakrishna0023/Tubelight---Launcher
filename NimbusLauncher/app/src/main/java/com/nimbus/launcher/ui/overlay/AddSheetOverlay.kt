@@ -101,12 +101,12 @@ class AddSheetOverlay(L: Launcher) : Overlay(L) {
 
         val head = FrameLayout(L)
         head.addView(TextView(L).apply { text = "Add to Home"; setTextColor(Glass.contentColor); textSize = 22f; typeface = Fonts.bold; isSingleLine = true },
-            FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_VERTICAL or Gravity.START).apply { leftMargin = 20.dp; rightMargin = 60.dp })
+            FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER_VERTICAL or Gravity.START).apply { marginStart = 20.dp; marginEnd = 60.dp })
         head.addView(DrawableView(L, GlyphDrawable(Glyph.CLOSE, Glass.contentColor, 2.4f)).apply {
             contentDescription = "Close"
             drawable = android.graphics.drawable.InsetDrawable(drawable, 12.dp)
             setOnClickListener { dismiss() }
-        }, FrameLayout.LayoutParams(48.dp, 48.dp, Gravity.CENTER_VERTICAL or Gravity.END).apply { rightMargin = 10.dp })
+        }, FrameLayout.LayoutParams(48.dp, 48.dp, Gravity.CENTER_VERTICAL or Gravity.END).apply { marginEnd = 10.dp })
         col.addView(head, LinearLayout.LayoutParams(MATCH, 50.dp))
 
         val field = LinearLayout(L).apply {

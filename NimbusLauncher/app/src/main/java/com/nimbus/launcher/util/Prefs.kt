@@ -52,8 +52,8 @@ class Prefs(context: Context) {
 
     // Home-only notch. Receipt permissions are stored separately per device.
     var islandEnabled by bool(K.ISLAND, true)
-    /** Empty notch when nothing is happening. Off unless chosen: a saved choice is kept. */
-    var islandIdle by bool(K.ISLAND_IDLE, true)
+    /** Empty notch when nothing is happening. Standard has nothing to show in it, so there it is off unless chosen. */
+    var islandIdle by bool(K.ISLAND_IDLE, com.nimbus.launcher.BuildConfig.NOTIFICATIONS)
     var islandMusic by bool(K.ISLAND_MUSIC, true)
 
     /** Your own names for apps (key -> name). */
@@ -168,6 +168,17 @@ class Prefs(context: Context) {
     var hiddenApps: Set<String>
         get() = sp.getStringSet(K.HIDDEN_APPS, emptySet()) ?: emptySet()
         set(v) { sp.edit().putStringSet(K.HIDDEN_APPS, HashSet(v)).apply() }
+
+    /** 3.1.1 has a new first wallpaper and no live effect at first. People who already use Tubelight keep what they see. */
+    fun keepOldLook() {
+        if (sp.getBoolean("mig_look_311", false)) return
+        val e = sp.edit().putBoolean("mig_look_311", true)
+        if (firstRun != 0L) {
+            if (!sp.contains(K.WALLPAPER_INDEX)) e.putInt(K.WALLPAPER_INDEX, 0)
+            if (!sp.contains("wall_fx")) e.putString("wall_fx", "weather")
+        }
+        e.apply()
+    }
 
     val animMultiplier: Float
         get() = when (animSpeed) { "instant" -> 0.45f; "fast" -> 0.75f; "relaxed" -> 1.25f; else -> 1f }

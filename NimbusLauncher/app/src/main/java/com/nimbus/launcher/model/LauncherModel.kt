@@ -65,6 +65,8 @@ class LauncherModel(private val app: NimbusApp) {
     /** Android has told us which apps are installed (see [startLoad]). Until then nothing is dropped or saved. */
     private var appsKnown = false
     private val waiting = ArrayList<() -> Unit>()
+    /** The default Home exactly as it was built, to tell it from one that has been changed since. */
+    private var builtJson: String? = null
 
     /** Runs [action] now, or as soon as the apps and the saved layout are loaded. Main thread only. */
     fun whenLoaded(action: () -> Unit) { if (loaded) action() else load(action) }
@@ -96,7 +98,8 @@ class LauncherModel(private val app: NimbusApp) {
             val fresh = FirstHome.needsDefault(saved != null, savedItems, saved?.isBlank() ?: true,
                 setupDone = app.prefs.sp.getBoolean("wizard_done", false), emptied = app.prefs.sp.getBoolean(PREF_EMPTIED, false))
             val lay = if (saved == null || fresh) buildDefault(list) else saved
-            if (!fresh && ready && app.prefs.newAppsToHome) {
+            // Without a list of the apps seen before, none of them can be called new
+            if (!fresh && ready && known != null && app.prefs.newAppsToHome) {
                 val placed = lay.appKeys()
                 appendApps(lay, list.map { it.key }.filter { it !in known && it !in placed })
             }
@@ -111,6 +114,7 @@ class LauncherModel(private val app: NimbusApp) {
                 loaded = true
                 loading = false
                 appsKnown = ready
+                if (saved == null || fresh) builtJson = json
                 // Still no apps: show what there is, but never save over the user's layout because of it
                 if (ready) writeLayoutAsync(json)
                 val todo = waiting.toList()
@@ -131,18 +135,24 @@ class LauncherModel(private val app: NimbusApp) {
             for (a in list) if (a.pkg in changedPackages) app.icons.forget(a.key)
             app.icons.loadAll(list)
             val known = readKnown()
-            val newKeys = list.map { it.key }.filter { it !in known }
+            val newKeys = if (known == null) emptyList() else list.map { it.key }.filter { it !in known }
             writeKnown(list.map { it.key })
             Exec.main.post {
                 apps = list
                 byKey = map
                 appsKnown = true
-                // On a new phone Android lists its apps bit by bit: until setup is finished, a Home built too early is built again
-                if (layout.dock.isEmpty() && !app.prefs.sp.getBoolean("wizard_done", false) &&
-                    !app.prefs.sp.getBoolean(PREF_EMPTIED, false)) layout = buildDefault(list)
-                val placed = layout.appKeys()
-                if (app.prefs.newAppsToHome) appendApps(layout, newKeys.filter { it !in placed })
+                // On a new phone Android lists its apps bit by bit. A Home built too early is built again,
+                // but only while setup isn't finished and nobody has changed anything on it.
+                val untouched = builtJson != null && layout.toJson().toString() == builtJson
+                val again = untouched && !app.prefs.sp.getBoolean("wizard_done", false) &&
+                    (layout.dock.isEmpty() || newKeys.size > 1)
+                if (again) layout = buildDefault(list)
+                else if (app.prefs.newAppsToHome) {
+                    val placed = layout.appKeys()
+                    appendApps(layout, newKeys.filter { it !in placed })
+                }
                 normalize()
+                if (untouched) builtJson = layout.toJson().toString()
                 saveLayout()
                 notifyChanged(APPS or LAYOUT)
             }
@@ -435,13 +445,14 @@ class LauncherModel(private val app: NimbusApp) {
         }
     }
 
-    private fun readKnown(): Set<String> = try {
-        if (!knownFile.exists()) emptySet() else {
+    /** Null when there is no list yet. */
+    private fun readKnown(): Set<String>? = try {
+        if (!knownFile.exists()) null else {
             val a = JSONArray(knownFile.readText())
             (0 until a.length()).map { a.getString(it) }.toSet()
         }
     } catch (e: Exception) {
-        emptySet()
+        null
     }
 
     private fun writeKnown(keys: List<String>) {

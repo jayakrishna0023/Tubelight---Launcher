@@ -27,6 +27,7 @@ class NimbusApp : Application() {
         super.onCreate()
         instance = this
         prefs = Prefs(this)
+        prefs.keepOldLook()
         icons = IconCache(this)
         model = LauncherModel(this)
         wallpapers = WallpaperStore(this, prefs)

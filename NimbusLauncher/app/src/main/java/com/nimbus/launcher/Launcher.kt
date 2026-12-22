@@ -211,6 +211,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
     override fun onStart() {
         super.onStart()
         try { widgetHost.startListening() } catch (_: Exception) {}
+        if (editMode) { stopWiggle(); startWiggle() }
     }
 
     override fun onResume() {
@@ -268,6 +269,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         super.onStop()
         wallFx?.stop()
         notch?.stop()
+        if (editMode) stopWiggle()
         stopped = true
         exitReach(animate = false)
         if (bound && workspace.isHomePage(workspace.currentPage)) prefs.sp.edit().putInt("last_home_page", workspace.currentPage - workspace.homeStart).apply()
@@ -1139,7 +1141,10 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
         val ok = grantResults.firstOrNull() == android.content.pm.PackageManager.PERMISSION_GRANTED
         if (requestCode == 42 && ok) useMyLocation()
         if (requestCode == 43 && ok) overlays.find<com.nimbus.launcher.ui.overlay.SpotlightOverlay>()?.requery()
-        if (requestCode == 44 && ok) WidgetRegistry.refreshAll()
+        if (requestCode == 44) {
+            if (ok) WidgetRegistry.refreshAll()
+            else if (!shouldShowRequestPermissionRationale(android.Manifest.permission.READ_CALENDAR)) toast("Allow Calendar for Tubelight in Android's app settings to see events")
+        }
         if (requestCode == 45) { WidgetRegistry.refreshAll(); Exec.main.postDelayed({ setupWizard() }, 300) }
     }
 
@@ -1893,7 +1898,7 @@ class Launcher : Activity(), IconHost, LauncherModel.Listener {
      * Only offer the Home role during setup. Optional permissions belong with the features that use them.
      */
     private fun setupWizard() {
-        if (isFinishing || isDestroyed || wizardOpen || stopped || !overlays.isEmpty || prefs.sp.getBoolean("wizard_done", false)) return
+        if (isFinishing || isDestroyed || (wizardOpen && IosAlert.isShowing(this)) || stopped || !overlays.isEmpty || prefs.sp.getBoolean("wizard_done", false)) return
         fun step(id: String, title: String, msg: String, allow: () -> Unit) {
             wizardOpen = true
             IosAlert.show(this, title, msg, listOf(
